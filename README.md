@@ -1,5 +1,7 @@
 # VTU AUTOPILOT
 
+[![Open deployed app on Cloudflare](https://img.shields.io/badge/Cloudflare-Open_live_app-F38020?style=for-the-badge&logo=cloudflare&logoColor=white)](https://vtu-autopilot.chiragshetty6824.workers.dev/)
+
 A redesigned VTU course dashboard by **Chirag Shetty**. Sign in, enter a course
 slug, and watch each lecture fill in on a bubble sheet as it is marked complete.
 
