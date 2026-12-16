@@ -146,3 +146,11 @@ test("dark mode: follows the system, has a saved toggle, and no stray hard-coded
   const outsideTokens = css.split("\n").filter((l) => !/^\s*--|^\s*:root|^\s*@media\(prefers-color-scheme|^\s*\}/.test(l));
   assert.ok(!outsideTokens.join("\n").match(/#[0-9a-f]{3,8}\b/i), "colours belong in theme variables");
 });
+
+test("page explains what to do when lectures are skipped or not marked", () => {
+  const html = read("public/index.html");
+  assert.match(html, /If some lectures are skipped or not marked/);
+  assert.match(html, /Run it again 2 or 3 times/);
+  assert.match(html, /bug on the VTU website/);
+  assert.match(html, /watch the missed lectures manually/);
+});

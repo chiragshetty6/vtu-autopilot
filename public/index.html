@@ -126,6 +126,11 @@ summary{cursor:pointer;font-weight:700;font-size:14px}
 .how li::before{content:"Step " counter(s);font-weight:700;font-size:13px;color:var(--mark)}
 .how h3{margin:4px 0 6px;font-size:18px;letter-spacing:-.02em}
 .how p{margin:0;color:var(--ink2);font-size:15px;max-width:26em}
+.how .tips{margin:36px 0 0;padding:18px 20px 20px;border:1.5px solid var(--warn);border-radius:10px;background:var(--warn-bg);max-width:60em}
+.how .tips h3{margin:0 0 10px;font-size:18px;letter-spacing:-.02em}
+.how .tips ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.how .tips li{position:relative;padding:0 0 0 26px;border-top:0;counter-increment:none;font-size:15px;line-height:1.55}
+.how .tips li::before{content:"";position:absolute;left:2px;top:.5em;width:12px;height:12px;border-radius:50%;border:2px solid var(--warn);background:transparent}
 .how .note{margin:36px 0 0;padding:16px 18px;border:1.5px solid var(--line);border-radius:10px;background:var(--sheet);font-size:14px;color:var(--ink2);max-width:60em}
 footer{padding:28px 0 40px;font-size:14px;color:var(--ink2)}
 footer a{text-underline-offset:3px}
@@ -227,6 +232,14 @@ footer a{text-underline-offset:3px}
         <li><h3>Read the course</h3><p>The server fetches your course and lists every lecture, grouped by week. Finished ones are marked straight away.</p></li>
         <li><h3>Mark in small batches</h3><p>Lectures go to VTU in small batches. Any that VTU doesn't accept are tried again in the next round.</p></li>
       </ol>
+      <aside class="tips" aria-labelledby="tips-title">
+        <h3 id="tips-title">If some lectures are skipped or not marked</h3>
+        <ul>
+          <li>Run it again 2 or 3 times. Lectures VTU didn't accept the first time often go through on a later try.</li>
+          <li>If they still aren't marked, it's a bug on the VTU website. Those lectures won't be marked complete even if you watch them yourself, so the course may never show as completed.</li>
+          <li>You can still try your luck: watch the missed lectures manually, once. There's a small chance (around 1%) that it completes.</li>
+        </ul>
+      </aside>
       <p class="note">VTU AUTOPILOT is an independent community tool and isn't affiliated with or endorsed by Visvesvaraya Technological University. Use it only with your own account and follow your institution's rules. VTU can change its service at any time, which may stop this from working.</p>
     </section>
   </main>
