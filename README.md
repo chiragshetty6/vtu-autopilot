@@ -1,4 +1,4 @@
-# VTU Navigator
+# VTU AUTOPILOT
 
 A redesigned VTU course dashboard by **Chirag Shetty**. Sign in, enter a course
 slug, and watch each lecture fill in on a bubble sheet as it is marked complete.

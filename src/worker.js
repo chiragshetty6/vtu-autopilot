@@ -1,5 +1,5 @@
 /**
- * VTU Navigator — Cloudflare Worker (Free plan compatible).
+ * VTU AUTOPILOT — Cloudflare Worker (Free plan compatible).
  *
  * Stateless by design: no Containers, Durable Objects, KV or queues. The browser
  * drives the job loop and every API call does a small, bounded amount of work:
@@ -63,7 +63,7 @@ function sameOrigin(request) {
 async function handle(request, env, path) {
   const base = env.VTU_API_BASE_URL || DEFAULT_API;
 
-  if (path === "/api/health") return json({ ok: true, service: "vtu-navigator" });
+  if (path === "/api/health") return json({ ok: true, service: "vtu-autopilot" });
   if (request.method !== "POST") return fail("Use POST.", 405, "method_not_allowed");
   if (!sameOrigin(request)) return fail("Cross-site calls are blocked.", 403, "forbidden");
 

@@ -14,7 +14,7 @@ export const DEFAULT_API = "https://online.vtu.ac.in/api/v1";
  */
 export const MAX_BATCH = 16;
 
-const USER_AGENT = "VTU-Navigator/4.0 (+https://github.com/chiragshetty6/vtu-autopilot)";
+const USER_AGENT = "VTU-Autopilot/4.0 (+https://github.com/chiragshetty6/vtu-autopilot)";
 
 export class VtuError extends Error {
   /**

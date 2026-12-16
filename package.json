@@ -1,8 +1,8 @@
 {
-  "name": "vtu-navigator",
+  "name": "vtu-autopilot",
   "version": "4.0.0",
   "private": true,
-  "description": "VTU Navigator: a redesigned VTU course dashboard by Chirag Shetty, hosted free on Cloudflare Workers.",
+  "description": "VTU AUTOPILOT: a redesigned VTU course dashboard by Chirag Shetty, hosted free on Cloudflare Workers.",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",

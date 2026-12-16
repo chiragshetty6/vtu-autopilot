@@ -48,4 +48,4 @@ http
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   })
-  .listen(port, () => console.log(`VTU Navigator on http://localhost:${port}`));
+  .listen(port, () => console.log(`VTU AUTOPILOT on http://localhost:${port}`));

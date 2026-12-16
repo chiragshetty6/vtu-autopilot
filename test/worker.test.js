@@ -39,7 +39,7 @@ test("non-API paths are served from static assets", async () => {
 test("health endpoint and method/origin guards", async () => {
   const env = { ASSETS };
   const ok = await worker.fetch(new Request("https://site.test/api/health"), env);
-  assert.deepEqual(await ok.json(), { ok: true, service: "vtu-navigator" });
+  assert.deepEqual(await ok.json(), { ok: true, service: "vtu-autopilot" });
   const get = await worker.fetch(new Request("https://site.test/api/login"), env);
   assert.equal(get.status, 405);
   const cross = await post(env, "/api/login", { email: "a@b.c", password: "x" }, { origin: "https://evil.test" });
