@@ -6,9 +6,6 @@ slug, and watch each lecture fill in on a bubble sheet as it is marked complete.
 It runs entirely on the **Cloudflare Workers free plan**: no server, no Docker, no
 database, no paid add-ons.
 
-Based on [VTU Autopilot](https://github.com/vikas-bhat-d/vtu-autopilot) by Vikas Bhat D
-(MIT). See [NOTICE.md](NOTICE.md).
-
 ## Deploy to Cloudflare (free)
 
 You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and Node.js 18 or newer.

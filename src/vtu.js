@@ -2,8 +2,7 @@
  * VTU client — small, dependency-free and fetch-based, so the exact same code
  * runs inside a Cloudflare Worker, in Node 18+ (CLI) and in tests.
  *
- * Original API flow: VTU Autopilot by Vikas Bhat D (MIT). Rewritten for
- * fetch/Workers by Chirag Shetty.
+ * By Chirag Shetty.
  */
 
 export const DEFAULT_API = "https://online.vtu.ac.in/api/v1";

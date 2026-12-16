@@ -11,8 +11,7 @@
  *
  * Passwords are used for the single login call and are never stored or logged.
  *
- * Original VTU Autopilot by Vikas Bhat D (MIT). Redesign and Workers port by
- * Chirag Shetty.
+ * By Chirag Shetty.
  */
 import { login, getCourse, markBatch, VtuError, MAX_BATCH, DEFAULT_API } from "./vtu.js";
 

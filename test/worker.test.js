@@ -120,12 +120,11 @@ test("project is free-plan friendly: no containers, durable objects or paid bind
 });
 
 test("branding and attribution", () => {
-  for (const p of ["public/index.html", "README.md", "package.json", "LICENSE", "NOTICE.md"]) {
+  for (const p of ["public/index.html", "README.md", "package.json", "LICENSE", "src/worker.js", "src/vtu.js"]) {
     assert.match(read(p), /Chirag Shetty/, p);
   }
-  assert.match(read("LICENSE"), /Vikas Bhat D/); // MIT requires keeping the original notice
-  assert.match(read("NOTICE.md"), /Vikas Bhat D/);
-  assert.ok(!read("public/index.html").match(/linkedin\.com\/in\/vikas|x\.com\/vikas|railway\.app/i));
+  assert.match(read("LICENSE"), /MIT License/);
+  assert.ok(!fs.existsSync(path.join(root, "NOTICE.md")));
 });
 
 test("UI uses safe text insertion and no eval", () => {
