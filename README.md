@@ -25,12 +25,14 @@ npm run deploy
 Wrangler prints your address, like `https://vtu-navigator.<your-subdomain>.workers.dev`.
 That's it. There are no secrets or environment variables to set.
 
-### Deploy from GitHub instead
+### Deploy from GitHub Actions (optional)
+
+The workflow always runs the tests. It deploys only if the two secrets below exist, so you can skip this if Cloudflare already deploys the repo for you.
 
 1. In Cloudflare, create an API token from the **Edit Cloudflare Workers** template.
 2. In this repository, open **Settings → Secrets and variables → Actions** and add
    `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
-3. Push to `main`, or run **Actions → Deploy to Cloudflare Workers**.
+3. Push to `main`, or run **Actions → Test and deploy**.
 
 ### Or connect the repo in the Cloudflare dashboard
 
