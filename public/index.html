@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#e8edf5">
+<meta name="description" content="VTU Navigator by Chirag Shetty. Sign in, pick a course, and watch every lecture get marked complete.">
+<title>VTU Navigator by Chirag Shetty</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23e8edf5'/%3E%3Ccircle cx='32' cy='32' r='17' fill='%232340f0'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,700;12..96,800&display=swap">
+<style>
+:root{
+  --paper:#e8edf5; --sheet:#fbfcfe; --ink:#12203a; --ink2:#4a5a76; --line:#c6d1e2; --line2:#dde4f0;
+  --mark:#2340f0; --mark-soft:#dfe5ff; --warn:#e8a200; --bad:#d6336c; --ok:#0d7a4f;
+  --font:"Bricolage Grotesque",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.55 var(--font);min-height:100vh}
+button,input{font:inherit;color:inherit}
+a{color:inherit}
+[hidden]{display:none!important}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px;border-radius:4px}
+.wrap{max-width:1140px;margin:0 auto;padding:0 20px}
+
+/* header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:22px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px;letter-spacing:-.02em;text-decoration:none}
+.brand i{width:22px;height:22px;border-radius:50%;background:var(--mark);box-shadow:0 0 0 4px var(--mark-soft)}
+.top nav{display:flex;gap:22px;font-size:15px}
+.top nav a{text-decoration:none;color:var(--ink2);font-weight:500}
+.top nav a:hover{color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+
+/* hero */
+.hero{display:grid;grid-template-columns:minmax(0,420px) minmax(0,1fr);gap:48px;align-items:start;padding:20px 0 56px}
+h1{font-size:clamp(34px,5vw,54px);line-height:1.02;letter-spacing:-.035em;font-weight:800;margin:6px 0 14px;max-width:11em}
+.lede{color:var(--ink2);margin:0 0 26px;max-width:30em}
+form{display:grid;gap:16px}
+label{display:grid;gap:6px;font-weight:700;font-size:14px}
+label small{font-weight:400;color:var(--ink2);font-size:13px}
+input{background:var(--sheet);border:1.5px solid var(--line);border-radius:10px;padding:12px 14px;font-weight:500;width:100%;min-height:46px}
+input:hover{border-color:#a9b8d1}
+input:focus{outline:none;border-color:var(--mark);box-shadow:0 0 0 3px var(--mark-soft)}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px}
+.btn{border:0;border-radius:10px;padding:13px 22px;min-height:46px;font-weight:700;cursor:pointer;background:var(--mark);color:#fff;transition:background .15s}
+.btn:hover{background:#1830c8}
+.btn[disabled]{background:#8e9bd8;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
+.btn.ghost:hover{background:var(--ink);color:#fff}
+.privacy{font-size:13px;color:var(--ink2);margin:2px 0 0}
+.err{background:#fde8ef;border:1.5px solid var(--bad);color:#7d1238;border-radius:10px;padding:12px 14px;font-weight:500;font-size:15px}
+
+/* answer sheet */
+.sheet{background:var(--sheet);border:1.5px solid var(--ink);border-radius:6px;position:relative;box-shadow:6px 6px 0 var(--ink)}
+.sheet::before,.sheet::after{content:"";position:absolute;top:0;bottom:0;width:14px;background:
+  radial-gradient(circle at 7px 14px,var(--ink) 3px,transparent 3.5px) 0 0/14px 28px}
+.sheet::before{left:0}.sheet::after{right:0}
+.sheet-in{padding:22px 34px 26px}
+.sheet-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;border-bottom:1.5px solid var(--ink);padding-bottom:14px;margin-bottom:6px}
+.sheet-head h2{margin:0;font-size:20px;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
+.sheet-head p{margin:2px 0 0;color:var(--ink2);font-size:14px}
+.tally{font-weight:800;font-size:34px;letter-spacing:-.04em;line-height:1}
+.tally span{font-size:16px;font-weight:500;color:var(--ink2);letter-spacing:0}
+.bar{height:8px;border-radius:99px;background:var(--line2);overflow:hidden;margin:12px 0 4px}
+.bar b{display:block;height:100%;width:0;background:var(--mark);transition:width .3s}
+.status{font-size:14px;color:var(--ink2);min-height:1.5em;margin:6px 0 0}
+.weeks{display:grid;gap:4px;margin-top:10px}
+.week{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;align-items:center;padding:9px 0;border-bottom:1px dashed var(--line)}
+.week:last-child{border-bottom:0}
+.week h3{margin:0;font-size:13px;font-weight:700;color:var(--ink2);line-height:1.25}
+.bubbles{display:flex;flex-wrap:wrap;gap:6px}
+.b{width:20px;height:20px;border-radius:50%;border:1.8px solid #8493ad;background:transparent;display:block;position:relative;transition:background .2s,border-color .2s,transform .2s}
+.b.ghost{border-color:var(--line);border-style:dashed}
+.b.done{background:var(--mark);border-color:var(--mark);transform:scale(1.04)}
+.b.skip{border-color:var(--line);background:var(--line2)}
+.b.skip::after{content:"";position:absolute;left:3px;right:3px;top:50%;height:1.6px;background:#8493ad;transform:rotate(-45deg)}
+.b.work{border-color:var(--warn);background:#fff4d3;animation:pulse 1s ease-in-out infinite}
+.b.fail{border-color:var(--bad);background:#fde8ef}
+.b.fail::after{content:"×";position:absolute;inset:0;display:grid;place-items:center;color:var(--bad);font-weight:800;font-size:15px;line-height:1}
+@keyframes pulse{50%{transform:scale(.8)}}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--ink2);margin-top:14px;padding-top:12px;border-top:1.5px solid var(--ink)}
+.legend span{display:inline-flex;align-items:center;gap:7px}
+.legend .b{width:14px;height:14px;border-width:1.5px;animation:none;transform:none}
+.legend .b.skip::after{left:2px;right:2px}
+.legend .b.fail::after{font-size:11px}
+.empty{color:var(--ink2);font-size:14px;margin:10px 0 0}
+
+/* summary + log */
+.summary{margin-top:16px;padding:14px 16px;border-radius:10px;background:var(--mark-soft);font-weight:500}
+.summary.warn{background:#fff4d3}
+.summary strong{font-weight:800}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:700;font-size:14px}
+.log{margin:10px 0 0;padding:12px 14px;background:var(--ink);color:#dbe4f7;border-radius:8px;max-height:220px;overflow:auto;font-size:13px;line-height:1.6;list-style:none}
+.log li+li{margin-top:2px}
+.log .e{color:#ff9fbf}.log .s{color:#9fb4ff}
+
+/* how it works */
+.how{border-top:1.5px solid var(--ink);padding:40px 0 20px}
+.how h2{font-size:26px;letter-spacing:-.03em;margin:0 0 22px}
+.how ol{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;list-style:none;margin:0;padding:0;counter-reset:s}
+.how li{counter-increment:s;padding-top:14px;border-top:3px solid var(--mark)}
+.how li::before{content:"Step " counter(s);font-weight:700;font-size:13px;color:var(--mark)}
+.how h3{margin:4px 0 6px;font-size:18px;letter-spacing:-.02em}
+.how p{margin:0;color:var(--ink2);font-size:15px;max-width:26em}
+.how .note{margin:36px 0 0;padding:16px 18px;border:1.5px solid var(--line);border-radius:10px;background:var(--sheet);font-size:14px;color:var(--ink2);max-width:60em}
+footer{padding:28px 0 40px;font-size:14px;color:var(--ink2)}
+footer a{text-underline-offset:3px}
+
+@media(max-width:900px){
+  .hero{grid-template-columns:1fr;gap:34px}
+  .how ol{grid-template-columns:1fr;gap:22px}
+}
+@media(max-width:520px){
+  .sheet-in{padding:18px 26px 22px}
+  .week{grid-template-columns:1fr;gap:6px}
+  .top nav a:not(.keep){display:none}
+}
+@media(prefers-reduced-motion:reduce){
+  .b.work{animation:none}
+  .bar b,.b{transition:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#top"><i aria-hidden="true"></i>VTU Navigator</a>
+    <nav aria-label="Site"><a href="#how">How it works</a><a class="keep" href="https://github.com/chiragshetty6/vtu-autopilot" rel="noopener noreferrer">Source code</a></nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div>
+        <h1>Mark your VTU lectures complete.</h1>
+        <p class="lede">Sign in, enter your course, and watch each lecture fill in on the sheet. Lectures you've already finished stay as they are.</p>
+
+        <form id="form" autocomplete="on" novalidate>
+          <label>VTU email
+            <input id="email" name="email" type="email" autocomplete="username" inputmode="email" required>
+          </label>
+          <label>Password
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <label>Course slug
+            <input id="slug" name="slug" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="1-social-networks" required>
+            <small>The last part of your course link, or paste the whole link.</small>
+          </label>
+          <div id="error" class="err" role="alert" hidden></div>
+          <div class="btn-row">
+            <button class="btn" id="start" type="submit">Start marking</button>
+            <button class="btn ghost" id="stop" type="button" hidden>Stop</button>
+          </div>
+          <p class="privacy">Your password is sent once to sign in with VTU. It isn't stored or logged.</p>
+        </form>
+      </div>
+
+      <div>
+        <div class="sheet" aria-labelledby="sheet-title">
+          <div class="sheet-in">
+            <div class="sheet-head">
+              <div>
+                <h2 id="sheet-title">Your answer sheet</h2>
+                <p id="sheet-sub">Your course appears here once you start.</p>
+              </div>
+              <div class="tally" id="tally" aria-hidden="true">0<span> / 0</span></div>
+            </div>
+            <div class="bar" id="bar" role="progressbar" aria-label="Lectures complete" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><b id="barfill"></b></div>
+            <p class="status" id="status" role="status" aria-live="polite">Ready when you are.</p>
+            <div class="weeks" id="weeks"></div>
+            <div class="legend" aria-hidden="true">
+              <span><i class="b"></i>Waiting</span>
+              <span><i class="b work"></i>Marking</span>
+              <span><i class="b done"></i>Complete</span>
+              <span><i class="b skip"></i>Skipped</span>
+              <span><i class="b fail"></i>Not marked</span>
+            </div>
+            <div id="summary" class="summary" hidden></div>
+            <details>
+              <summary>Activity log</summary>
+              <ul class="log" id="log" aria-label="Activity log"><li>Nothing yet.</li></ul>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="how" id="how">
+      <h2>How it works</h2>
+      <ol>
+        <li><h3>Sign in</h3><p>Your browser sends your VTU login to this site's server, which signs in with VTU on your behalf.</p></li>
+        <li><h3>Read the course</h3><p>The server fetches your course and lists every lecture, grouped by week. Finished ones are marked straight away.</p></li>
+        <li><h3>Mark in small batches</h3><p>Lectures go to VTU in small batches. Any that VTU doesn't accept are tried again in the next round.</p></li>
+      </ol>
+      <p class="note">VTU Navigator is an independent community tool and isn't affiliated with or endorsed by Visvesvaraya Technological University. Use it only with your own account and follow your institution's rules. VTU can change its service at any time, which may stop this from working.</p>
+    </section>
+  </main>
+
+  <footer>
+    © 2026 Chirag Shetty. Redesigned from <a href="https://github.com/vikas-bhat-d/vtu-autopilot" rel="noopener noreferrer">VTU Autopilot</a> by Vikas Bhat D, used under the MIT license.
+  </footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const MAX_BATCH = 16, PARALLEL = 2, MAX_ROUNDS = 30;
+  const el = {
+    form: $("form"), email: $("email"), password: $("password"), slug: $("slug"), error: $("error"),
+    start: $("start"), stop: $("stop"), title: $("sheet-title"), sub: $("sheet-sub"), tally: $("tally"),
+    bar: $("bar"), fill: $("barfill"), status: $("status"), weeks: $("weeks"), summary: $("summary"), log: $("log"),
+  };
+  let stopFlag = false, running = false;
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /* ---------- helpers ---------- */
+  function parseSlug(raw) {
+    let v = String(raw || "").trim();
+    if (!v) return "";
+    try { const u = new URL(v); v = u.pathname.split("/").filter(Boolean).pop() || ""; } catch (_) {}
+    return v.split(/[?#]/)[0];
+  }
+  function showError(msg) { el.error.textContent = msg; el.error.hidden = !msg; }
+  function status(msg) { el.status.textContent = msg; }
+  function log(msg, cls) {
+    if (el.log.firstChild && el.log.firstChild.dataset && el.log.firstChild.dataset.empty) el.log.textContent = "";
+    const li = document.createElement("li");
+    if (cls) li.className = cls;
+    li.textContent = new Date().toLocaleTimeString([], { hour12: false }) + "  " + msg;
+    el.log.appendChild(li);
+    while (el.log.children.length > 300) el.log.removeChild(el.log.firstChild);
+    el.log.scrollTop = el.log.scrollHeight;
+  }
+  async function api(path, body) {
+    let res;
+    try {
+      res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    } catch (_) {
+      const e = new Error("You appear to be offline. Check your connection and try again."); e.code = "network"; throw e;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.error || "Request failed."); e.code = data.code || "error"; e.status = res.status; throw e; }
+    return data;
+  }
+
+  /* ---------- sheet rendering ---------- */
+  const bubbles = new Map(); // lecture id -> element
+  function ghostSheet() {
+    el.weeks.textContent = "";
+    for (let w = 1; w <= 4; w++) {
+      const row = document.createElement("div"); row.className = "week";
+      const h = document.createElement("h3"); h.textContent = "Week " + w;
+      const wrap = document.createElement("div"); wrap.className = "bubbles";
+      for (let i = 0; i < 10; i++) { const b = document.createElement("span"); b.className = "b ghost"; wrap.appendChild(b); }
+      row.append(h, wrap); el.weeks.appendChild(row);
+    }
+  }
+  function renderCourse(course) {
+    bubbles.clear(); el.weeks.textContent = "";
+    const groups = new Map();
+    for (const l of course.lectures) { if (!groups.has(l.week)) groups.set(l.week, []); groups.get(l.week).push(l); }
+    for (const [week, items] of groups) {
+      const row = document.createElement("div"); row.className = "week";
+      const h = document.createElement("h3"); h.textContent = week;
+      const wrap = document.createElement("div"); wrap.className = "bubbles";
+      for (const l of items) {
+        const b = document.createElement("span");
+        b.className = "b" + (l.done ? " done" : "");
+        b.setAttribute("role", "img"); b.title = l.title; b.setAttribute("aria-label", l.title + (l.done ? ", complete" : ", waiting"));
+        bubbles.set(l.id, b); wrap.appendChild(b);
+      }
+      row.append(h, wrap); el.weeks.appendChild(row);
+    }
+  }
+  function setBubble(id, cls, label) {
+    const b = bubbles.get(id); if (!b) return;
+    b.className = "b" + (cls ? " " + cls : "");
+    const t = b.title; b.setAttribute("aria-label", t + ", " + label);
+  }
+  function setProgress(done, total) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    el.tally.textContent = ""; el.tally.append(String(done)); const s = document.createElement("span"); s.textContent = " / " + total; el.tally.appendChild(s);
+    el.fill.style.width = pct + "%"; el.bar.setAttribute("aria-valuenow", String(pct));
+  }
+
+  /* ---------- the run ---------- */
+  async function run() {
+    const email = el.email.value.trim();
+    const slug = parseSlug(el.slug.value);
+    let password = el.password.value;
+    showError("");
+    if (!email || !email.includes("@")) return showError("Enter the email you use for VTU.");
+    if (!password) return showError("Enter your VTU password.");
+    if (!/^[\w-]{1,100}$/.test(slug)) return showError("Enter your course slug, like 1-social-networks.");
+
+    running = true; stopFlag = false;
+    el.start.disabled = true; el.stop.hidden = false; el.summary.hidden = true;
+    el.log.textContent = ""; el.title.textContent = "Signing in"; el.sub.textContent = "Contacting VTU…";
+    setProgress(0, 0); ghostSheet();
+
+    let session = "";
+    async function signIn() { const r = await api("/api/login", { email, password }); session = r.session; return r; }
+
+    try {
+      status("Signing in…");
+      const who = await signIn();
+      log("Signed in as " + who.name, "s");
+
+      status("Loading your course…");
+      let course;
+      try { course = await api("/api/course", { session, slug }); }
+      catch (e) { if (e.code === "session_expired") { await signIn(); course = await api("/api/course", { session, slug }); } else throw e; }
+
+      renderCourse(course);
+      el.title.textContent = course.title;
+      const total = course.lectures.length;
+      let already = course.lectures.filter((l) => l.done).length;
+      el.sub.textContent = total + " lectures, " + already + " already complete";
+      if (!total) throw Object.assign(new Error("This course has no lectures yet."), { code: "empty" });
+      log(course.title + ": " + total + " lectures, " + already + " already complete.", "s");
+
+      let done = already, skipped = 0;
+      const durations = new Map();
+      let pending = course.lectures.filter((l) => !l.done).map((l) => l.id);
+      setProgress(done, total);
+
+      for (let round = 1; round <= MAX_ROUNDS && pending.length && !stopFlag; round++) {
+        status("Round " + round + ": marking " + pending.length + " lecture" + (pending.length === 1 ? "" : "s") + "…");
+        const chunks = [];
+        for (let i = 0; i < pending.length; i += MAX_BATCH) chunks.push(pending.slice(i, i + MAX_BATCH));
+        const next = [];
+        let cursor = 0;
+
+        async function worker() {
+          while (!stopFlag) {
+            const idx = cursor++; if (idx >= chunks.length) return;
+            const ids = chunks[idx];
+            ids.forEach((id) => setBubble(id, "work", "marking"));
+            let out = null;
+            for (let attempt = 0; attempt < 4 && !stopFlag; attempt++) {
+              try {
+                out = await api("/api/mark", { session, slug, lectures: ids.map((id) => ({ id, duration: durations.get(id) })) });
+                break;
+              } catch (e) {
+                if (e.code === "session_expired") { await signIn(); log("Session renewed.", "s"); continue; }
+                if (e.code === "upstream_busy" || e.code === "network") { log("VTU is busy. Waiting a moment…"); await sleep(2000 * (attempt + 1)); continue; }
+                throw e;
+              }
+            }
+            if (!out) { ids.forEach((id) => { setBubble(id, "", "waiting"); next.push(id); }); continue; }
+            for (const r of out.results) {
+              if (r.duration) durations.set(r.id, r.duration);
+              if (r.status === "done") { done++; setBubble(r.id, "done", "complete"); }
+              else if (r.status === "skip") { skipped++; done++; setBubble(r.id, "skip", "skipped"); log("Skipped a lecture: " + r.reason); }
+              else { setBubble(r.id, "", "waiting"); next.push(r.id); }
+            }
+            setProgress(done, total);
+            if (out.reauth) { try { await signIn(); } catch (_) {} }
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(PARALLEL, chunks.length) }, worker));
+        pending = next;
+        log("Round " + round + " finished. " + pending.length + " left.");
+        if (pending.length && !stopFlag) await sleep(1200);
+      }
+
+      const left = pending.length;
+      if (left && !stopFlag) pending.forEach((id) => setBubble(id, "fail", "not marked"));
+      showSummary({ total, done, skipped, left, stopped: stopFlag, already });
+    } catch (e) {
+      showError(e.message || "Something went wrong.");
+      status("Stopped.");
+      log(e.message || "Something went wrong.", "e");
+      el.title.textContent = "Your answer sheet";
+    } finally {
+      password = ""; el.password.value = "";
+      running = false; el.start.disabled = false; el.stop.hidden = true;
+    }
+  }
+
+  function showSummary({ total, done, skipped, left, stopped, already }) {
+    const marked = done - already - skipped;
+    el.summary.hidden = false;
+    el.summary.className = "summary" + (left || stopped ? " warn" : "");
+    el.summary.textContent = "";
+    const strong = document.createElement("strong");
+    if (stopped) { strong.textContent = "Stopped."; el.summary.append(strong, " " + done + " of " + total + " lectures are complete. Start again to finish the rest."); status("Stopped."); }
+    else if (left) { strong.textContent = left + " lecture" + (left === 1 ? "" : "s") + " not marked."; el.summary.append(strong, " VTU didn't accept " + (left === 1 ? "it" : "them") + " after " + MAX_ROUNDS + " rounds. Wait a few minutes, then start again."); status("Finished with " + left + " left."); }
+    else { strong.textContent = "All done."; el.summary.append(strong, " " + marked + " marked now, " + already + " were already complete" + (skipped ? ", " + skipped + " skipped" : "") + "."); status("All " + total + " lectures are complete."); }
+  }
+
+  /* ---------- wiring ---------- */
+  el.form.addEventListener("submit", (e) => { e.preventDefault(); if (!running) run(); });
+  el.stop.addEventListener("click", () => { stopFlag = true; status("Stopping after the current batch…"); });
+  el.log.innerHTML = ""; const first = document.createElement("li"); first.dataset.empty = "1"; first.textContent = "Nothing yet."; el.log.appendChild(first);
+  ghostSheet();
+})();
+</script>
+</body>
+</html>
