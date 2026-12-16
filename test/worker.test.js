@@ -154,3 +154,11 @@ test("page explains what to do when lectures are skipped or not marked", () => {
   assert.match(html, /bug on the VTU website/);
   assert.match(html, /watch the missed lectures manually/);
 });
+
+test("page tells people to keep the tab open and shows who is logged in", () => {
+  const html = read("public/index.html");
+  assert.match(html, /Don't close this tab or the browser until the work is done/);
+  assert.match(html, /Logged in as <strong id="whoname">/);
+  assert.match(html, /beforeunload/);
+  assert.ok(html.indexOf('id="whoami"') > html.indexOf('id="start"'), "login line sits after the start button");
+});

@@ -71,6 +71,11 @@ input:focus{outline:none;border-color:var(--mark);box-shadow:0 0 0 3px var(--mar
 .btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--ink)}
 .btn.ghost:hover{background:var(--ink);color:var(--paper)}
 .privacy{font-size:13px;color:var(--ink2);margin:2px 0 0}
+.whoami{margin:0;font-size:15px;color:var(--ink2)}
+.whoami::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:8px}
+.whoami strong{color:var(--ink);font-weight:700;overflow-wrap:anywhere}
+.keepopen{margin:0;padding:10px 12px;border:1.5px solid var(--warn);border-radius:10px;background:var(--warn-bg);font-size:14px;line-height:1.45}
+.keepopen.running{border-width:2px;font-weight:700}
 .err{background:var(--err-bg);border:1.5px solid var(--bad);color:var(--err-ink);border-radius:10px;padding:12px 14px;font-weight:500;font-size:15px}
 
 /* answer sheet */
@@ -191,6 +196,8 @@ footer a{text-underline-offset:3px}
             <button class="btn" id="start" type="submit">Start marking</button>
             <button class="btn ghost" id="stop" type="button" hidden>Stop</button>
           </div>
+          <p class="whoami" id="whoami" role="status" hidden>Logged in as <strong id="whoname"></strong></p>
+          <p class="keepopen" id="keepopen">Don't close this tab or the browser until the work is done. Closing it stops the marking.</p>
           <p class="privacy">Your password is sent once to sign in with VTU. It isn't stored or logged.</p>
         </form>
       </div>
@@ -258,6 +265,7 @@ footer a{text-underline-offset:3px}
     form: $("form"), email: $("email"), password: $("password"), slug: $("slug"), error: $("error"),
     start: $("start"), stop: $("stop"), title: $("sheet-title"), sub: $("sheet-sub"), tally: $("tally"),
     bar: $("bar"), fill: $("barfill"), status: $("status"), weeks: $("weeks"), summary: $("summary"), log: $("log"),
+    whoami: $("whoami"), whoname: $("whoname"), keep: $("keepopen"),
   };
   let stopFlag = false, running = false;
 
@@ -344,6 +352,7 @@ footer a{text-underline-offset:3px}
     if (!/^[\w-]{1,100}$/.test(slug)) return showError("Enter your course slug, like 1-social-networks.");
 
     running = true; stopFlag = false;
+    el.whoami.hidden = true; el.keep.classList.add("running");
     el.start.disabled = true; el.stop.hidden = false; el.summary.hidden = true;
     el.log.textContent = ""; el.title.textContent = "Signing in"; el.sub.textContent = "Contacting VTU…";
     setProgress(0, 0); ghostSheet();
@@ -354,6 +363,8 @@ footer a{text-underline-offset:3px}
     try {
       status("Signing in…");
       const who = await signIn();
+      el.whoname.textContent = who.name && who.name !== "student" ? who.name : email;
+      el.whoami.hidden = false;
       log("Signed in as " + who.name, "s");
 
       status("Loading your course…");
@@ -424,7 +435,7 @@ footer a{text-underline-offset:3px}
       el.title.textContent = "Your answer sheet";
     } finally {
       password = ""; el.password.value = "";
-      running = false; el.start.disabled = false; el.stop.hidden = true;
+      running = false; el.keep.classList.remove("running"); el.start.disabled = false; el.stop.hidden = true;
     }
   }
 
@@ -440,6 +451,7 @@ footer a{text-underline-offset:3px}
   }
 
   /* ---------- wiring ---------- */
+  window.addEventListener("beforeunload", (e) => { if (running) { e.preventDefault(); e.returnValue = ""; } });
   el.form.addEventListener("submit", (e) => { e.preventDefault(); if (!running) run(); });
   el.stop.addEventListener("click", () => { stopFlag = true; status("Stopping after the current batch…"); });
   el.log.innerHTML = ""; const first = document.createElement("li"); first.dataset.empty = "1"; first.textContent = "Nothing yet."; el.log.appendChild(first);
