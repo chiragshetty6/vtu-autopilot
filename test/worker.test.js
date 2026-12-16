@@ -135,3 +135,14 @@ test("UI uses safe text insertion and no eval", () => {
     assert.ok(html.includes(`id="${id}"`), id);
   }
 });
+
+test("dark mode: follows the system, has a saved toggle, and no stray hard-coded colours", () => {
+  const html = read("public/index.html");
+  assert.match(html, /prefers-color-scheme:\s*dark/);
+  assert.match(html, /:root\[data-theme="dark"\]/);
+  assert.match(html, /name="color-scheme" content="light dark"/);
+  assert.match(html, /id="theme"/);
+  const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  const outsideTokens = css.split("\n").filter((l) => !/^\s*--|^\s*:root|^\s*@media\(prefers-color-scheme|^\s*\}/.test(l));
+  assert.ok(!outsideTokens.join("\n").match(/#[0-9a-f]{3,8}\b/i), "colours belong in theme variables");
+});

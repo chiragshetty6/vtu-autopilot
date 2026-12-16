@@ -5,6 +5,8 @@
 A redesigned VTU course dashboard by **Chirag Shetty**. Sign in, enter a course
 slug, and watch each lecture fill in on a bubble sheet as it is marked complete.
 
+It has a light and a dark theme: it follows your device setting, and the button in the header switches and remembers your choice.
+
 It runs entirely on the **Cloudflare Workers free plan**: no server, no Docker, no
 database, no paid add-ons.
 
