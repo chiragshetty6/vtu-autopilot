@@ -65,5 +65,3 @@ wrangler.jsonc          Cloudflare Workers configuration
 - This is an independent project and is not affiliated with VTU.
 
 **Developed by Chirag Shetty**
-
-Licensed under the MIT License.
