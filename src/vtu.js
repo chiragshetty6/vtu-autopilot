@@ -156,11 +156,10 @@ async function markLecture(session, slug, lec, base) {
   const id = lec.id;
   const lectureUrl = `/student/my-courses/${encodeURIComponent(slug)}/lectures/${encodeURIComponent(id)}`;
   try {
-    let secs = Number.isFinite(lec.duration) && lec.duration >= 0 ? lec.duration : null;
-    if (secs === null) {
-      const { data } = await call(base, lectureUrl, { session });
-      secs = parseDuration(data?.data?.duration);
-    }
+    // The duration always comes from VTU itself. A duration sent by the browser is
+    // ignored, so it can't change what is sent to VTU or counted in the stats.
+    const { data: detail } = await call(base, lectureUrl, { session });
+    const secs = parseDuration(detail?.data?.duration);
     if (!secs) {
       return { id, status: "skip", duration: 0, reason: "VTU lists no video time for this lecture" };
     }

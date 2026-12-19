@@ -10,5 +10,13 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
+  "d1_databases": [
+    {
+      "binding": "STATS_DB",
+      "database_name": "vtu-autopilot-stats",
+      "database_id": "20996d7e-a35f-47f4-9087-251a04c0e2cf",
+      "migrations_dir": "migrations"
+    }
+  ],
   "observability": { "enabled": true }
 }

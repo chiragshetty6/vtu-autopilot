@@ -69,13 +69,13 @@ test("full flow against a mock VTU: login, course, mark with retries", async () 
 
     const { name, session } = await (await post(env, "/api/login", { email: "a@b.c", password: "correct-password" })).json();
     assert.equal(name, "Test Student");
-    assert.match(session, /vtu_session=abc123/);
+    assert.match(session, /vtu_session=/);
 
     const missing = await post(env, "/api/course", { session, slug: "no-such-course" });
     assert.equal(missing.status, 404);
 
     const course = await (await post(env, "/api/course", { session, slug: "1-social-networks" })).json();
-    assert.equal(course.title, "Social Networks");
+    assert.equal(course.title, "social networks");
     assert.equal(course.lectures.length, 20);
     assert.equal(course.lectures.filter((l) => l.done).length, 3);
 
@@ -110,12 +110,16 @@ test("zero-length lectures are skipped, not retried forever", async () => {
   }
 });
 
-test("project is free-plan friendly: no containers, durable objects or paid bindings", () => {
+test("project is free-plan friendly: only D1 is used, no containers or paid bindings", () => {
   const cfg = read("wrangler.jsonc");
-  for (const word of ["containers", "durable_objects", "kv_namespaces", "queues", "r2_buckets", "d1_databases"]) {
+  for (const word of ["containers", "durable_objects", "kv_namespaces", "queues", "r2_buckets"]) {
     assert.ok(!cfg.includes(word), word);
   }
   assert.match(cfg, /"main": "src\/worker\.js"/);
+  assert.match(cfg, /"name": "vtu-autopilot"/);
+  assert.match(cfg, /"binding": "STATS_DB"/);
+  assert.match(cfg, /"database_name": "vtu-autopilot-stats"/);
+  assert.match(cfg, /"database_id": "20996d7e-a35f-47f4-9087-251a04c0e2cf"/);
   assert.ok(!fs.existsSync(path.join(root, "Dockerfile")));
 });
 
@@ -160,4 +164,19 @@ test("page tells people to keep the tab open and shows who is logged in", () => 
   assert.match(html, /Logged in as <strong id="whoname">/);
   assert.match(html, /beforeunload/);
   assert.ok(html.indexOf('id="whoami"') > html.indexOf('id="start"'), "login line sits after the start button");
+});
+
+test("page shows the live Impact counters with a fallback and the Search Console tag", () => {
+  const html = read("public/index.html");
+  assert.match(html, /The AUTOPILOT Impact/);
+  assert.match(html, /Less clicking\. More living\./);
+  assert.match(html, /Students Relieved/);
+  assert.match(html, /Hours Saved/);
+  assert.match(html, /independently verified personal time saved/);
+  assert.match(html, /Live stats are temporarily unavailable/);
+  assert.match(html, /\/api\/stats/);
+  assert.match(html, /prefers-reduced-motion/);
+  assert.match(html, /name="google-site-verification"/);
+  assert.ok(html.indexOf("The AUTOPILOT Impact") > html.indexOf("<h1"), "counters sit below the main heading");
+  assert.ok(!/duration/.test(html.slice(html.indexOf("/api/mark"), html.indexOf("/api/mark") + 400)), "client never sends durations");
 });

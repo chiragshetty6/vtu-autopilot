@@ -8,6 +8,8 @@
     "dev": "wrangler dev",
     "dev:local": "node scripts/dev.mjs",
     "deploy": "wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply vtu-autopilot-stats --remote",
+    "db:migrate:local": "wrangler d1 migrations apply vtu-autopilot-stats --local",
     "test": "node --test \"test/*.test.js\""
   },
   "author": "Chirag Shetty",

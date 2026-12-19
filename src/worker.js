@@ -4,16 +4,20 @@
  * Stateless by design: no Containers, Durable Objects, KV or queues. The browser
  * drives the job loop and every API call does a small, bounded amount of work:
  *
- *   POST /api/login   { email, password }                 -> { name, session }
+ *   POST /api/login   { email, password }                 -> { name, session, statsToken? }
  *   POST /api/course  { session, slug }                   -> { title, lectures[] }
- *   POST /api/mark    { session, slug, lectures[] }       -> { results[], reauth }
+ *   POST /api/mark    { session, slug, lectures[], statsToken? } -> { results[], reauth }
+ *   GET  /api/stats                                       -> { students, seconds, hours }
  *   GET  /api/health                                      -> { ok: true }
  *
  * Passwords are used for the single login call and are never stored or logged.
+ * The optional Impact counters live in Cloudflare D1 (see src/stats.js). They are
+ * best effort: if the database is missing or failing, everything else still works.
  *
  * By Chirag Shetty.
  */
 import { login, getCourse, markBatch, VtuError, MAX_BATCH, DEFAULT_API } from "./vtu.js";
+import { statsEnabled, issueToken, verifyToken, recordImpact, readStats } from "./stats.js";
 
 const MAX_BODY = 64 * 1024;
 const SLUG = /^[\w-]{1,100}$/;
@@ -60,10 +64,11 @@ function sameOrigin(request) {
   return origin === new URL(request.url).origin;
 }
 
-async function handle(request, env, path) {
+async function handle(request, env, path, ctx) {
   const base = env.VTU_API_BASE_URL || DEFAULT_API;
 
   if (path === "/api/health") return json({ ok: true, service: "vtu-autopilot" });
+  if (path === "/api/stats") return stats(request, env);
   if (request.method !== "POST") return fail("Use POST.", 405, "method_not_allowed");
   if (!sameOrigin(request)) return fail("Cross-site calls are blocked.", 403, "forbidden");
 
@@ -75,7 +80,7 @@ async function handle(request, env, path) {
     if (!email.includes("@") || email.startsWith("@")) return fail("That doesn't look like an email address.");
     const { name, session } = await login({ email, password }, { base });
     if (!session) throw new VtuError("VTU signed you in but sent no session.", { code: "upstream_error" });
-    return json({ name, session });
+    return json({ name, session, statsToken: await statsToken(env, email) });
   }
 
   const { session, slug } = body;
@@ -98,18 +103,83 @@ async function handle(request, env, path) {
       duration: Number.isFinite(l?.duration) ? l.duration : undefined,
     }));
     if (clean.some((l) => l.id === null)) return fail("Each lecture needs an id.");
-    return json(await markBatch(session, slug, clean, { base }));
+
+    // Impact counting is optional and best effort. It never changes the response.
+    const student = statsEnabled(env) ? await verifyToken(env.STATS_HMAC_SECRET, body.statsToken) : null;
+    const before = student ? await completedBefore(session, slug, base) : null;
+
+    const out = await markBatch(session, slug, clean, { base });
+
+    if (student && before) {
+      const rows = out.results
+        .filter((r) => r.status === "done" && before.known.has(String(r.id)) && !before.done.has(String(r.id)))
+        .map((r) => ({ lecture: r.id, seconds: r.duration }));
+      if (rows.length) background(ctx, record(env, student, slug, rows));
+    }
+    return json(out);
   }
 
   return fail("Not found.", 404, "not_found");
 }
 
+/** Signed proof of a successful login, used later to count this student once. */
+async function statsToken(env, email) {
+  if (!statsEnabled(env)) return undefined;
+  try {
+    return await issueToken(env.STATS_HMAC_SECRET, email);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What VTU says is already complete, read before marking so that lectures finished
+ * earlier are never counted. Returns null when VTU can't tell us; then nothing is counted.
+ */
+async function completedBefore(session, slug, base) {
+  try {
+    const course = await getCourse(session, slug, { base });
+    return {
+      known: new Set(course.lectures.map((l) => String(l.id))),
+      done: new Set(course.lectures.filter((l) => l.done).map((l) => String(l.id))),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function record(env, student, course, rows) {
+  try {
+    await recordImpact(env.STATS_DB, { student, course, rows });
+  } catch (e) {
+    console.error("impact_record_failed", e?.message || "unknown");
+  }
+}
+
+/** Run work after the response is sent, without ever letting it throw. */
+function background(ctx, promise) {
+  const safe = Promise.resolve(promise).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(safe);
+}
+
+async function stats(request, env) {
+  if (request.method !== "GET" && request.method !== "HEAD") return fail("Use GET.", 405, "method_not_allowed");
+  if (!env.STATS_DB) return json({ available: false }, 503);
+  try {
+    const { students, seconds, hours, updatedAt } = await readStats(env.STATS_DB);
+    return json({ available: true, students, seconds, hours, updatedAt });
+  } catch (e) {
+    console.error("impact_read_failed", e?.message || "unknown");
+    return json({ available: false }, 503);
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (!(path === "/api" || path.startsWith("/api/"))) return env.ASSETS.fetch(request);
     try {
-      return await handle(request, env, path);
+      return await handle(request, env, path, ctx);
     } catch (e) {
       if (e instanceof VtuError) return fail(e.message, statusFor(e), e.code);
       return fail("Something went wrong on our side. Try again.", 500, "internal");

@@ -149,6 +149,29 @@ footer a{text-underline-offset:3px}
 :root[data-eff="dark"] .theme .moon{display:none}
 .top nav{align-items:center}
 
+/* AUTOPILOT Impact */
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.impact{margin:0 0 28px;padding:16px;background:var(--sheet);border:1.5px solid var(--line);border-radius:10px}
+.impact-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.impact h2{margin:0;font-size:17px;letter-spacing:-.02em;line-height:1.25}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink2);white-space:nowrap}
+.live i{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.live.off i{background:var(--edge)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{position:relative;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:10px;background:var(--paper);min-width:0}
+.ico{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--mark-soft);color:var(--mark)}
+.ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.num{font-size:clamp(26px,4vw,32px);line-height:1;font-weight:800;letter-spacing:-.04em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.lbl{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink2);font-weight:500;line-height:1.25}
+.tipwrap{position:relative;display:inline-flex}
+.tip{display:grid;place-items:center;width:20px;height:20px;padding:0;border-radius:50%;border:1.5px solid var(--edge);background:transparent;color:var(--ink2);font-size:12px;font-weight:700;line-height:1;cursor:help}
+.tip:hover{border-color:var(--ink);color:var(--ink)}
+.tip-text{position:absolute;z-index:5;right:-8px;top:calc(100% + 6px);width:250px;max-width:calc(100vw - 40px);padding:10px 12px;border-radius:8px;background:var(--ink);color:var(--paper);font-size:13px;font-weight:400;line-height:1.45;opacity:0;visibility:hidden;transition:opacity .15s}
+.tipwrap::after{content:"";position:absolute;left:0;right:0;top:100%;height:8px}
+.tipwrap:hover .tip-text,.tipwrap:focus-within .tip-text{opacity:1;visibility:visible}
+.tipwrap.dismissed .tip-text{opacity:0;visibility:hidden}
+.impact-note{margin:10px 0 0;font-size:13px;color:var(--ink2)}
+.tagline{margin:12px 0 0;font-size:15px;font-weight:700;letter-spacing:-.01em}
 @media(max-width:900px){
   .hero{grid-template-columns:1fr;gap:34px}
   .how ol{grid-template-columns:1fr;gap:22px}
@@ -158,7 +181,14 @@ footer a{text-underline-offset:3px}
   .week{grid-template-columns:1fr;gap:6px}
   .top nav a:not(.keep){display:none}
 }
+@media(max-width:520px){
+  .tipwrap{position:static}
+  .tipwrap::after{display:none}
+  .tip-text{left:0;right:0;width:auto;max-width:none}
+}
+@media(max-width:340px){.stats{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){
+  .tip-text{transition:none}
   .b.work{animation:none}
   .bar b,.b{transition:none}
 }
@@ -180,6 +210,34 @@ footer a{text-underline-offset:3px}
       <div>
         <h1>Mark your VTU lectures complete.</h1>
         <p class="lede">Sign in, enter your course, and watch each lecture fill in on the sheet. Lectures you've already finished stay as they are.</p>
+
+        <section class="impact" aria-labelledby="impact-title">
+          <div class="impact-head">
+            <h2 id="impact-title">The AUTOPILOT Impact</h2>
+            <span class="live off" id="live"><i aria-hidden="true"></i><span id="live-text">Connecting</span></span>
+          </div>
+          <div class="stats">
+            <div class="stat" role="group" aria-labelledby="l-students">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c3 2.4 9 2.4 12 0v-4.8"/></svg></span>
+              <strong class="num" id="n-students" aria-hidden="true">&mdash;</strong>
+              <span class="sr-only" id="sr-students">Loading</span>
+              <span class="lbl" id="l-students">Students Relieved</span>
+            </div>
+            <div class="stat" role="group" aria-labelledby="l-hours">
+              <span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg></span>
+              <strong class="num" id="n-hours" aria-hidden="true">&mdash;</strong>
+              <span class="sr-only" id="sr-hours">Loading</span>
+              <span class="lbl"><span id="l-hours">Hours Saved</span>
+                <span class="tipwrap" id="tipwrap">
+                  <button class="tip" type="button" aria-label="What does Hours Saved mean?" aria-describedby="tip-hours">i</button>
+                  <span class="tip-text" id="tip-hours" role="tooltip">Estimated lecture-hours automated across all students. It isn't independently verified personal time saved.</span>
+                </span>
+              </span>
+            </div>
+          </div>
+          <p class="impact-note" id="impact-note" role="status" hidden>Live stats are temporarily unavailable. Marking still works, and this will keep trying.</p>
+          <p class="tagline">Less clicking. More living.</p>
+        </section>
 
         <form id="form" autocomplete="on" novalidate>
           <label>VTU email
@@ -358,8 +416,8 @@ footer a{text-underline-offset:3px}
     el.log.textContent = ""; el.title.textContent = "Signing in"; el.sub.textContent = "Contacting VTU…";
     setProgress(0, 0); ghostSheet();
 
-    let session = "";
-    async function signIn() { const r = await api("/api/login", { email, password }); session = r.session; return r; }
+    let session = "", statsToken;
+    async function signIn() { const r = await api("/api/login", { email, password }); session = r.session; statsToken = r.statsToken; return r; }
 
     try {
       status("Signing in…");
@@ -382,7 +440,6 @@ footer a{text-underline-offset:3px}
       log(course.title + ": " + total + " lectures, " + already + " already complete.", "s");
 
       let done = already, skipped = 0;
-      const durations = new Map();
       let pending = course.lectures.filter((l) => !l.done).map((l) => l.id);
       setProgress(done, total);
 
@@ -401,7 +458,7 @@ footer a{text-underline-offset:3px}
             let out = null;
             for (let attempt = 0; attempt < 4 && !stopFlag; attempt++) {
               try {
-                out = await api("/api/mark", { session, slug, lectures: ids.map((id) => ({ id, duration: durations.get(id) })) });
+                out = await api("/api/mark", { session, slug, statsToken, lectures: ids.map((id) => ({ id })) });
                 break;
               } catch (e) {
                 if (e.code === "session_expired") { await signIn(); log("Session renewed.", "s"); continue; }
@@ -411,7 +468,6 @@ footer a{text-underline-offset:3px}
             }
             if (!out) { ids.forEach((id) => { setBubble(id, "", "waiting"); next.push(id); }); continue; }
             for (const r of out.results) {
-              if (r.duration) durations.set(r.id, r.duration);
               if (r.status === "done") { done++; setBubble(r.id, "done", "complete"); }
               else if (r.status === "skip") { skipped++; done++; setBubble(r.id, "skip", "skipped"); log("Skipped a lecture: " + r.reason); }
               else { setBubble(r.id, "", "waiting"); next.push(r.id); }
@@ -429,6 +485,7 @@ footer a{text-underline-offset:3px}
       const left = pending.length;
       if (left && !stopFlag) pending.forEach((id) => setBubble(id, "fail", "not marked"));
       showSummary({ total, done, skipped, left, stopped: stopFlag, already });
+      setTimeout(refreshImpact, 2500);
     } catch (e) {
       showError(e.message || "Something went wrong.");
       status("Stopped.");
@@ -457,6 +514,81 @@ footer a{text-underline-offset:3px}
   el.stop.addEventListener("click", () => { stopFlag = true; status("Stopping after the current batch…"); });
   el.log.innerHTML = ""; const first = document.createElement("li"); first.dataset.empty = "1"; first.textContent = "Nothing yet."; el.log.appendChild(first);
   ghostSheet();
+
+  /* ---------- AUTOPILOT Impact: live counters ---------- */
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const impact = {
+    students: { el: $("n-students"), sr: $("sr-students"), shown: null },
+    hours: { el: $("n-hours"), sr: $("sr-hours"), shown: null },
+  };
+  const liveEl = $("live"), liveText = $("live-text"), impactNote = $("impact-note");
+  let impactFailures = 0, impactTimer = 0, impactBusy = false;
+
+  const fmtInt = (v) => Math.round(v).toLocaleString();
+  const fmtHours = (v, target) => {
+    const digits = target > 0 && target < 100 ? 1 : 0;
+    return v.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  };
+
+  function countTo(item, target, fmt, srWord) {
+    const from = item.shown ?? 0;
+    item.shown = target;
+    item.sr.textContent = fmt(target) + " " + srWord;
+    const token = (item.token = (item.token || 0) + 1);
+    if (reduceMotion.matches || from === target) { item.el.textContent = fmt(target); return; }
+    const ms = from === 0 ? 1200 : 700, t0 = performance.now();
+    (function frame(now) {
+      if (item.token !== token) return;
+      const p = Math.min(1, (now - t0) / ms), eased = 1 - Math.pow(1 - p, 3);
+      item.el.textContent = fmt(p === 1 ? target : from + (target - from) * eased);
+      if (p < 1) requestAnimationFrame(frame);
+    })(t0);
+  }
+
+  function setLive(ok) {
+    liveEl.classList.toggle("off", !ok);
+    liveText.textContent = ok ? "Live" : impact.students.shown === null ? "Unavailable" : "Paused";
+    impactNote.hidden = ok;
+  }
+
+  async function refreshImpact() {
+    if (impactBusy) return;
+    impactBusy = true;
+    try {
+      const res = await fetch("/api/stats", { cache: "no-store" });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || !d || d.available !== true || !Number.isFinite(d.students) || !Number.isFinite(d.hours)) throw new Error("unavailable");
+      impactFailures = 0;
+      countTo(impact.students, d.students, fmtInt, d.students === 1 ? "student relieved" : "students relieved");
+      countTo(impact.hours, d.hours, (v) => fmtHours(v, d.hours), "hours saved");
+      setLive(true);
+    } catch (_) {
+      impactFailures++;
+      if (impact.students.shown === null) {
+        impact.students.sr.textContent = impact.hours.sr.textContent = "Unavailable";
+      }
+      setLive(false);
+    } finally {
+      impactBusy = false;
+    }
+  }
+
+  function scheduleImpact() {
+    clearTimeout(impactTimer);
+    impactTimer = setTimeout(async () => {
+      if (document.visibilityState === "visible") await refreshImpact();
+      scheduleImpact();
+    }, impactFailures ? 60000 : 30000);
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refreshImpact(); scheduleImpact(); } });
+
+  const tipwrap = $("tipwrap");
+  tipwrap.addEventListener("mouseleave", () => tipwrap.classList.remove("dismissed"));
+  tipwrap.addEventListener("focusin", () => tipwrap.classList.remove("dismissed"));
+  tipwrap.addEventListener("keydown", (e) => { if (e.key === "Escape") tipwrap.classList.add("dismissed"); });
+
+  refreshImpact();
+  scheduleImpact();
 
   /* ---------- theme ---------- */
   const root = document.documentElement, themeBtn = $("theme"), themeMeta = document.querySelector('meta[name="theme-color"]');
