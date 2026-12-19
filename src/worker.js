@@ -5,8 +5,9 @@
  * drives the job loop and every API call does a small, bounded amount of work:
  *
  *   POST /api/login   { email, password }                 -> { name, session, statsToken? }
- *   POST /api/course  { session, slug }                   -> { title, lectures[] }
- *   POST /api/mark    { session, slug, lectures[], statsBaseline? } -> { results[], reauth }
+ *   POST /api/course  { session, slug }                   -> { title, lectures[], statsBaseline? }
+ *   POST /api/mark    { session, slug, lectures[], statsBaseline? } -> { results[], reauth, statsProof? }
+ *   POST /api/finish  { session, slug, statsBaseline, proofs[] }     -> { counted }
  *   GET  /api/stats                                       -> { students, seconds, hours }
  *   GET  /api/health                                      -> { ok: true }
  *
@@ -16,8 +17,8 @@
  *
  * By Chirag Shetty.
  */
-import { login, getCourse, markBatch, VtuError, MAX_BATCH, DEFAULT_API } from "./vtu.js";
-import { statsEnabled, issueToken, verifyToken, issueBaseline, verifyBaseline, recordImpact, readStats } from "./stats.js";
+import { login, getCourse, markBatch, lectureSeconds, VtuError, MAX_BATCH, DEFAULT_API } from "./vtu.js";
+import { statsEnabled, issueToken, verifyToken, issueBaseline, verifyBaseline, issueProof, readProofs, recordImpact, readStats } from "./stats.js";
 
 const MAX_BODY = 64 * 1024;
 const SLUG = /^[\w-]{1,100}$/;
@@ -113,21 +114,22 @@ async function handle(request, env, path, ctx) {
     }));
     if (clean.some((l) => l.id === null)) return fail("Each lecture needs an id.");
 
-    // Impact counting is optional and best effort. It never changes the response.
-    const base_ = statsEnabled(env) ? await verifyBaseline(env.STATS_HMAC_SECRET, body.statsBaseline, slug) : null;
-
+    // Impact counting is optional and never changes how marking works. Here we only hand back
+    // a signed note of the lecture lengths VTU just confirmed; the course is credited at the end.
     const out = await markBatch(session, slug, clean, { base });
-
-    if (base_) {
-      // Count lectures VTU just confirmed, if they were incomplete when this run started.
-      // Lectures finished earlier are not on that list; repeats are removed by the database.
-      const rows = out.results
-        .filter((r) => r.status === "done" && base_.pending.has(String(r.id)))
-        .map((r) => ({ lecture: r.id, seconds: r.duration }));
-      if (rows.length) background(ctx, record(env, base_.student, slug, rows));
+    const baseline = statsEnabled(env) ? await verifyBaseline(env.STATS_HMAC_SECRET, body.statsBaseline, slug) : null;
+    if (baseline) {
+      try {
+        const entries = out.results
+          .filter((r) => baseline.pending.has(String(r.id)) && ((r.status === "done" && r.duration > 0) || (r.status === "skip" && !r.duration)))
+          .map((r) => [r.id, r.status === "done" ? r.duration : 0]);
+        if (entries.length) out.statsProof = await issueProof(env.STATS_HMAC_SECRET, baseline.student, slug, entries);
+      } catch {}
     }
     return json(out);
   }
+
+  if (path === "/api/finish") return json(await finish(env, session, slug, body, base));
 
   return fail("Not found.", 404, "not_found");
 }
@@ -142,18 +144,65 @@ async function statsToken(env, email) {
   }
 }
 
-async function record(env, student, course, rows) {
-  try {
-    await recordImpact(env.STATS_DB, { student, course, rows });
-  } catch (e) {
-    console.error("impact_record_failed", e?.message || "unknown");
-  }
-}
+/** Lecture details fetched per /api/finish call, so the call stays under the 50 subrequest limit. */
+const FINISH_FETCHES = 30;
 
-/** Run work after the response is sent, without ever letting it throw. */
-function background(ctx, promise) {
-  const safe = Promise.resolve(promise).catch(() => {});
-  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(safe);
+/**
+ * Credit a finished course, once per student. Counts only when every lecture on VTU is
+ * complete and this run completed at least one of them. The total is the sum of lecture
+ * lengths read from VTU by the server (the browser only carries signed notes of them).
+ * Always answers 200; { counted:false } never blocks the person's work.
+ */
+async function finish(env, session, slug, body, base) {
+  const no = (reason, extra = {}) => ({ counted: false, reason, ...extra });
+  if (!statsEnabled(env)) return no("disabled");
+  const baseline = await verifyBaseline(env.STATS_HMAC_SECRET, body.statsBaseline, slug);
+  if (!baseline) return no("no_baseline");
+
+  const known = await readProofs(env.STATS_HMAC_SECRET, body.proofs, baseline.student, slug);
+  let course;
+  try {
+    course = await getCourse(session, slug, { base });
+  } catch (e) {
+    return no(e instanceof VtuError && e.code === "session_expired" ? "session_expired" : "vtu_unavailable");
+  }
+  // This run must have completed something, and nothing may be left incomplete (unless VTU lists no video for it).
+  const touched = [...known].filter(([id, secs]) => secs > 0 && baseline.pending.has(id)).length;
+  if (!touched) return no("nothing_new");
+  const open = course.lectures.filter((l) => !l.done && !known.has(String(l.id)));
+  if (open.length) return no("incomplete", { left: open.length });
+
+  // Lectures finished before this run have no note yet: read their lengths from VTU now.
+  const missing = course.lectures.filter((l) => !known.has(String(l.id)));
+  const batch = missing.slice(0, FINISH_FETCHES);
+  const fetched = [];
+  const got = await Promise.all(
+    batch.map(async (l, i) => {
+      if (i > 0) await new Promise((r) => setTimeout(r, i * 60));
+      try {
+        return [l.id, await lectureSeconds(session, slug, l.id, { base })];
+      } catch {
+        return null;
+      }
+    })
+  );
+  for (const g of got) if (g) { fetched.push(g); known.set(String(g[0]), g[1]); }
+  if (missing.length > batch.length || fetched.length < batch.length) {
+    const proof = fetched.length ? await issueProof(env.STATS_HMAC_SECRET, baseline.student, slug, fetched) : undefined;
+    return no("more_needed", { need: course.lectures.filter((l) => !known.has(String(l.id))).length, statsProof: proof });
+  }
+
+  const rows = course.lectures.map((l) => ({ lecture: l.id, seconds: known.get(String(l.id)) })).filter((r) => r.seconds > 0);
+  // One attempt plus one retry. This is awaited, not left to run after the response, so a failure is visible.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      await recordImpact(env.STATS_DB, { student: baseline.student, course: slug, rows });
+      return { counted: true, seconds: rows.reduce((n, r) => n + r.seconds, 0) };
+    } catch (e) {
+      console.error("impact_record_failed", e?.message || "unknown");
+    }
+  }
+  return no("stats_unavailable");
 }
 
 async function stats(request, env) {

@@ -74,38 +74,70 @@ export async function verifyToken(secret, token, nowMs = Date.now()) {
   }
 }
 
-/**
- * Signed list of the lectures that were NOT complete on VTU when the student's run began.
- * Only lectures on this list can be counted, so lectures finished earlier are never counted,
- * while a lecture VTU accepts but only confirms on a retry still is.
- */
-export async function issueBaseline(secret, student, course, pendingIds, nowMs = Date.now()) {
-  const ids = [...new Set(pendingIds.map(String))].slice(0, 1000);
-  const payload = toB64Url(enc.encode(JSON.stringify({ s: student, c: course, p: ids, e: Math.floor(nowMs / 1000) + TOKEN_TTL_SECONDS })));
-  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode("vtu-autopilot/baseline/v1:" + payload));
+async function seal(secret, domain, obj) {
+  const payload = toB64Url(enc.encode(JSON.stringify(obj)));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(domain + payload));
   return payload + "." + toB64Url(sig);
 }
 
-/** Returns { student, pending:Set } for a valid baseline for this course, otherwise null. Never throws. */
-export async function verifyBaseline(secret, token, course, nowMs = Date.now()) {
+async function unseal(secret, domain, token, maxLen, nowMs) {
   try {
-    if (typeof token !== "string" || token.length > 30000) return null;
+    if (typeof token !== "string" || token.length > maxLen) return null;
     const [payload, sig, extra] = token.split(".");
     if (!payload || !sig || extra !== undefined) return null;
-    const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64Url(sig), enc.encode("vtu-autopilot/baseline/v1:" + payload));
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64Url(sig), enc.encode(domain + payload));
     if (!ok) return null;
-    const { s, c, p, e } = JSON.parse(new TextDecoder().decode(fromB64Url(payload)));
-    if (!HEX32.test(s) || c !== course || !Array.isArray(p) || !Number.isFinite(e) || e * 1000 <= nowMs) return null;
-    return { student: s, pending: new Set(p.map(String)) };
+    const obj = JSON.parse(new TextDecoder().decode(fromB64Url(payload)));
+    if (!Number.isFinite(obj.e) || obj.e * 1000 <= nowMs || !HEX32.test(obj.s)) return null;
+    return obj;
   } catch {
     return null;
   }
 }
 
+const expiry = (nowMs) => Math.floor(nowMs / 1000) + TOKEN_TTL_SECONDS;
+
+/**
+ * Signed list of the lectures that were NOT complete on VTU when the student's run began.
+ * A course is only credited if this run actually completed some of them.
+ */
+export async function issueBaseline(secret, student, course, pendingIds, nowMs = Date.now()) {
+  const p = [...new Set(pendingIds.map(String))].slice(0, 1000);
+  return seal(secret, "vtu-autopilot/baseline/v1:", { s: student, c: course, p, e: expiry(nowMs) });
+}
+
+/** Returns { student, pending:Set } for a valid baseline for this course, otherwise null. Never throws. */
+export async function verifyBaseline(secret, token, course, nowMs = Date.now()) {
+  const o = await unseal(secret, "vtu-autopilot/baseline/v1:", token, 30000, nowMs);
+  if (!o || o.c !== course || !Array.isArray(o.p)) return null;
+  return { student: o.s, pending: new Set(o.p.map(String)) };
+}
+
+/**
+ * Signed lecture lengths read from VTU by the server. The browser carries them to the end of
+ * the run but can't change them. entries: [[lectureId, seconds]], seconds 0 = VTU lists no video.
+ */
+export async function issueProof(secret, student, course, entries, nowMs = Date.now()) {
+  const r = entries.slice(0, 1000).map(([id, secs]) => [String(id), Math.max(0, Math.floor(secs))]);
+  return seal(secret, "vtu-autopilot/proof/v1:", { s: student, c: course, r, e: expiry(nowMs) });
+}
+
+/** Merges valid proofs for this student and course into Map(lectureId -> seconds). */
+export async function readProofs(secret, tokens, student, course, nowMs = Date.now()) {
+  const out = new Map();
+  if (!Array.isArray(tokens)) return out;
+  for (const t of tokens.slice(0, 120)) {
+    const o = await unseal(secret, "vtu-autopilot/proof/v1:", t, 30000, nowMs);
+    if (!o || o.s !== student || o.c !== course || !Array.isArray(o.r)) continue;
+    for (const [id, secs] of o.r) if (Number.isInteger(secs) && secs >= 0) out.set(String(id), secs);
+  }
+  return out;
+}
+
 /* ---------- recording ---------- */
 
 /**
- * Count lectures that this request just completed.
+ * Credit a finished course: every lecture's VTU length, once per student and course.
  * rows: [{ lecture, seconds }] with seconds taken from VTU.
  * Returns true when the write was sent, false when there was nothing to write.
  * Throws on database errors; callers must catch.
@@ -117,17 +149,23 @@ export async function recordImpact(db, { student, course, rows, now = Math.floor
   if (!HEX32.test(student) || !course || valid.length === 0) return false;
 
   const batch = crypto.randomUUID();
-  const placeholders = valid.map(() => "(?,?,?,?,?,?)").join(",");
-  const binds = valid.flatMap((r) => [student, course, String(r.lecture), r.seconds, batch, now]);
   const thisBatch = "SELECT 1 FROM lectures WHERE student = ?1 AND course = ?2 AND batch = ?3";
+  // D1 allows 100 bound values per statement: 16 rows x 6 values stays under it.
+  const inserts = [];
+  for (let i = 0; i < valid.length; i += 16) {
+    const part = valid.slice(i, i + 16);
+    inserts.push(
+      db
+        .prepare(`INSERT OR IGNORE INTO lectures (student, course, lecture, seconds, batch, counted_at) VALUES ${part.map(() => "(?,?,?,?,?,?)").join(",")}`)
+        .bind(...part.flatMap((r) => [student, course, String(r.lecture), r.seconds, batch, now]))
+    );
+  }
 
   // One transaction. Rows already counted earlier are ignored by the primary key,
   // so only genuinely new lectures reach the totals below.
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO totals (id, students, seconds, updated_at) VALUES (1, 0, 0, 0)"),
-    db
-      .prepare(`INSERT OR IGNORE INTO lectures (student, course, lecture, seconds, batch, counted_at) VALUES ${placeholders}`)
-      .bind(...binds),
+    ...inserts,
     db
       .prepare(
         `UPDATE totals SET

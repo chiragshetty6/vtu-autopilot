@@ -152,6 +152,12 @@ export async function getCourse(session, slug, { base = DEFAULT_API } = {}) {
   return { title: String(d.title ?? slug), lectures };
 }
 
+/** A lecture's length in seconds, as VTU reports it (0 when VTU lists none). */
+export async function lectureSeconds(session, slug, id, { base = DEFAULT_API } = {}) {
+  const { data } = await call(base, `/student/my-courses/${encodeURIComponent(slug)}/lectures/${encodeURIComponent(id)}`, { session });
+  return parseDuration(data?.data?.duration);
+}
+
 async function markLecture(session, slug, lec, base) {
   const id = lec.id;
   const lectureUrl = `/student/my-courses/${encodeURIComponent(slug)}/lectures/${encodeURIComponent(id)}`;

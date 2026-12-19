@@ -442,6 +442,7 @@ footer a{text-underline-offset:3px}
       log(course.title + ": " + total + " lectures, " + already + " already complete.", "s");
 
       let done = already, skipped = 0;
+      const proofs = []; // signed lecture lengths from the server, used once at the end
       let pending = course.lectures.filter((l) => !l.done).map((l) => l.id);
       setProgress(done, total);
 
@@ -469,6 +470,7 @@ footer a{text-underline-offset:3px}
               }
             }
             if (!out) { ids.forEach((id) => { setBubble(id, "", "waiting"); next.push(id); }); continue; }
+            if (out.statsProof) proofs.push(out.statsProof);
             for (const r of out.results) {
               if (r.status === "done") { done++; setBubble(r.id, "done", "complete"); }
               else if (r.status === "skip") { skipped++; done++; setBubble(r.id, "skip", "skipped"); log("Skipped a lecture: " + r.reason); }
@@ -487,7 +489,8 @@ footer a{text-underline-offset:3px}
       const left = pending.length;
       if (left && !stopFlag) pending.forEach((id) => setBubble(id, "fail", "not marked"));
       showSummary({ total, done, skipped, left, stopped: stopFlag, already });
-      setTimeout(refreshImpact, 2500);
+      if (!left && !stopFlag && statsBaseline) await creditCourse(slug, statsBaseline, proofs, () => session, signIn);
+      setTimeout(refreshImpact, 1500);
     } catch (e) {
       showError(e.message || "Something went wrong.");
       status("Stopped.");
@@ -497,6 +500,18 @@ footer a{text-underline-offset:3px}
       password = ""; el.password.value = "";
       running = false; el.keep.classList.remove("running"); el.start.disabled = false; el.stop.hidden = true;
     }
+  }
+
+  /* Tell the server the course is finished so it adds the whole course once. Never blocks or fails the run. */
+  async function creditCourse(slug, statsBaseline, proofs, getSession, renew) {
+    try {
+      for (let i = 0; i < 6; i++) {
+        const r = await api("/api/finish", { session: getSession(), slug, statsBaseline, proofs });
+        if (r.statsProof) proofs.push(r.statsProof);
+        if (r.reason === "session_expired") { await renew(); continue; }
+        if (r.counted || r.reason !== "more_needed") return;
+      }
+    } catch (_) { /* the counters are optional */ }
   }
 
   function showSummary({ total, done, skipped, left, stopped, already }) {

@@ -66,18 +66,18 @@ Never change `STATS_HMAC_SECRET` after launch: every student would look new and 
 
 ## How the impact counters work
 
-- **Students Relieved**: students who had at least one lecture successfully marked. Each student counts once.
-- **Hours Saved**: the total length of lectures that were successfully marked, as reported by VTU. It is an estimate of lecture-hours automated, not independently verified personal time saved.
-- Failed, skipped and already-completed lectures are never counted, and a lecture is counted only once per student and course, even across reruns, retries and parallel requests.
-- Lecture lengths come from VTU on the server and are stored in seconds. The browser never supplies them.
+- **Students Relieved**: students who finished at least one course with the tool. Each student counts once.
+- **Hours Saved**: the full length of each finished course, added once per student and course when every lecture is complete. It is an estimate of lecture-hours automated, not independently verified personal time saved.
+- A course is credited only when VTU shows every lecture complete (lectures with no video time are ignored) and the run completed at least one lecture. Stopped, failed or unfinished runs add nothing. Running the same course again adds nothing.
+- Lecture lengths come from VTU on the server and are stored in seconds. The browser never supplies them: it only carries signed notes from the server and cannot change them. The total is the sum of the lecture lengths VTU lists for the course.
 - A student is identified only by a keyed hash (HMAC) of their email. Passwords, emails and session cookies are never stored.
-- The server hands out a signed token after a successful VTU login and, when the course is loaded, a signed list of the lectures that were not yet complete. Only lectures on that list can be counted, and only with a valid signature. A lecture that VTU accepts but only confirms on a retry still counts once.
+- The server signs a token at login, a list of the incomplete lectures when the course loads, and the lecture lengths it confirms while marking. `/api/finish` checks all of them and the course on VTU before one database write, which is retried once.
 - If the database is down or missing, marking still works and the page shows a fallback message.
 - Counters start at zero when the database is created. Nothing is back-filled.
 
 `GET /api/stats` is read-only and returns `{ available, students, seconds, hours, updatedAt }`.
 
-Free-plan usage: about one row write per newly counted lecture plus one per marking batch, well inside D1's free daily limits.
+Free-plan usage: about one row write per lecture of each newly finished course, well inside D1's free daily limits.
 
 ## Project Structure
 

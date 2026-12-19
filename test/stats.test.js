@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
-import { studentId, issueToken, verifyToken, recordImpact, readStats, MAX_LECTURE_SECONDS } from "../src/stats.js";
+import { studentId, issueToken, verifyToken, issueProof, recordImpact, readStats, MAX_LECTURE_SECONDS } from "../src/stats.js";
 import { startMockVtu, lectureSeconds } from "../scripts/mock-vtu.mjs";
 import { createD1Shim } from "../scripts/d1-shim.mjs";
 
@@ -12,56 +12,65 @@ const PRE_DONE = [1, 2, 3]; // the mock marks these complete before anything run
 const SKIPPED = 7; // the mock lists no duration for this lecture
 
 /** A fresh world: mock VTU, in-memory D1, and helpers that behave like the browser. */
-async function world({ flaky = 0, lag = 0, lectures = 36, secret = SECRET, db } = {}) {
-  const mock = await startMockVtu({ lectures, flaky, lag });
+async function world({ flaky = 0, lag = 0, lectures = 36, secret = SECRET, db, preDone } = {}) {
+  const mock = await startMockVtu({ lectures, flaky, lag, ...(preDone ? { preDone } : {}) });
   const stats = db === undefined ? await createD1Shim() : db;
   const env = { ASSETS, VTU_API_BASE_URL: mock.url, STATS_DB: stats || undefined, STATS_HMAC_SECRET: secret };
-  const pending = [];
-  const ctx = { waitUntil: (p) => pending.push(p) };
-  const settle = async () => { await Promise.all(pending.splice(0)); };
   const call = async (path, body, method = "POST") => {
     const res = await worker.fetch(
       new Request("https://site.test" + path, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body) }),
       env,
-      ctx
+      { waitUntil() {} }
     );
-    await settle();
     return { status: res.status, body: await res.json() };
   };
   const login = async (email = "student@example.com") => {
     const r = await call("/api/login", { email, password: "correct-password" });
     assert.equal(r.status, 200);
-    const user = r.body;
-    // Like the page, read the course once when the run starts: that is the "before" picture.
-    user.baseline = (await course(user.session, SLUG, user.statsToken)).statsBaseline;
-    return user;
+    return r.body;
   };
   const course = async (session, slug = SLUG, token) => (await call("/api/course", { session, slug, statsToken: token })).body;
-  const mark = (session, token, ids, slug = SLUG, extra = {}) =>
-    call("/api/mark", { session, slug, statsBaseline: token, lectures: ids.map((id) => ({ id, ...extra })) });
-  /** Like the page: mark everything pending, in batches of 16, retrying until done. */
-  const runCourse = async (user, slug = SLUG) => {
+  const mark = (session, baseline, ids, slug = SLUG, extra = {}) =>
+    call("/api/mark", { session, slug, statsBaseline: baseline, lectures: ids.map((id) => ({ id, ...extra })) });
+  const finish = (session, baseline, proofs, slug = SLUG) => call("/api/finish", { session, slug, statsBaseline: baseline, proofs });
+  /** Like the page: mark everything pending in batches of 16 with retries, then report the finished course. */
+  const runCourse = async (user, slug = SLUG, { stopAfterRound = 99, report = true } = {}) => {
     const c = await course(user.session, slug, user.statsToken);
     let pend = c.lectures.filter((l) => !l.done).map((l) => l.id);
     const done = [];
-    for (let round = 0; round < 6 && pend.length; round++) {
+    const proofs = [];
+    let left = 0;
+    for (let round = 1; round <= Math.min(6, stopAfterRound) && pend.length; round++) {
       const next = [];
-      for (let i = 0; i < pend.length; i += 16) {
-        const r = await mark(user.session, c.statsBaseline, pend.slice(i, i + 16), slug);
-        for (const x of r.body.results) (x.status === "done" ? done : x.status === "skip" ? [] : next).push(x.id) ;
-      }
+      await Promise.all(
+        Array.from({ length: Math.ceil(pend.length / 16) }, async (_, k) => {
+          const r = await mark(user.session, c.statsBaseline, pend.slice(k * 16, k * 16 + 16), slug);
+          if (r.body.statsProof) proofs.push(r.body.statsProof);
+          for (const x of r.body.results) (x.status === "done" ? done : x.status === "skip" ? [] : next).push(x.id);
+        })
+      );
       pend = next;
     }
-    return { done, total: c.lectures.length };
+    left = pend.length;
+    let result = null;
+    if (!left && report) {
+      for (let i = 0; i < 6; i++) {
+        result = (await finish(user.session, c.statsBaseline, proofs, slug)).body;
+        if (result.statsProof) proofs.push(result.statsProof);
+        if (result.counted || result.reason !== "more_needed") break;
+      }
+    }
+    return { done, left, result, proofs, baseline: c.statsBaseline, total: c.lectures.length };
   };
   const stats_ = async () => (await call("/api/stats", null, "GET")).body;
   const close = () => mock.server.close();
-  return { env, mock, db: stats, call, login, course, mark, runCourse, stats: stats_, settle, close };
+  return { env, mock, db: stats, call, login, course, mark, finish, runCourse, stats: stats_, close };
 }
 
-const expectedSeconds = (ids) => ids.reduce((sum, id) => sum + lectureSeconds(id), 0);
+const lengthOf = (ids) => ids.reduce((sum, id) => sum + lectureSeconds(id), 0);
 const allIds = (n) => Array.from({ length: n }, (_, k) => k + 1);
-const countable = (n) => allIds(n).filter((id) => !PRE_DONE.includes(id) && id !== SKIPPED);
+/** The whole course as VTU lists it: every lecture that has video time, finished earlier or not. */
+const courseSeconds = (n) => lengthOf(allIds(n).filter((id) => id !== SKIPPED));
 
 test("starts at a genuine zero", async () => {
   const w = await world();
@@ -71,17 +80,49 @@ test("starts at a genuine zero", async () => {
   } finally { w.close(); }
 });
 
-test("first-time student: counted once, with exact durations from VTU", async () => {
+test("first-time student: the whole course is counted once, with VTU's durations", async () => {
   const w = await world();
   try {
     const user = await w.login();
-    const { done } = await w.runCourse(user);
-    const want = countable(36);
-    assert.deepEqual(done.sort((a, b) => a - b), want);
+    const run = await w.runCourse(user);
+    assert.equal(run.result.counted, true);
     const s = await w.stats();
     assert.equal(s.students, 1);
-    assert.equal(s.seconds, expectedSeconds(want));
-    assert.equal(s.hours, expectedSeconds(want) / 3600);
+    assert.equal(s.seconds, courseSeconds(36));
+    assert.equal(s.hours, courseSeconds(36) / 3600);
+    assert.equal(run.result.seconds, courseSeconds(36));
+  } finally { w.close(); }
+});
+
+test("a 34-lecture course adds up completely, even when VTU hesitates on every lecture", async () => {
+  for (const cfg of [{ lag: 1 }, { flaky: 1 }, { lag: 0.5, flaky: 0.5 }]) {
+    const w = await world({ ...cfg, lectures: 34 });
+    try {
+      const user = await w.login();
+      const run = await w.runCourse(user);
+      assert.equal(run.left, 0);
+      assert.equal((await w.stats()).seconds, courseSeconds(34), JSON.stringify(cfg));
+    } finally { w.close(); }
+  }
+});
+
+test("a single new lecture is counted", async () => {
+  const w = await world({ lag: 1, lectures: 4 }); // lectures 1-3 are already done; only lecture 4 is new
+  try {
+    const user = await w.login();
+    const run = await w.runCourse(user);
+    assert.deepEqual(run.done, [4]);
+    assert.equal((await w.stats()).seconds, courseSeconds(4));
+  } finally { w.close(); }
+});
+
+test("large courses finish too: lengths of lectures finished earlier are read over several calls", async () => {
+  const early = Array.from({ length: 100 }, (_, k) => k + 1); // the student had already finished 100 lectures themselves
+  const w = await world({ lectures: 150, preDone: early });
+  try {
+    const run = await w.runCourse(await w.login());
+    assert.equal(run.result.counted, true);
+    assert.equal((await w.stats()).seconds, courseSeconds(150));
   } finally { w.close(); }
 });
 
@@ -92,9 +133,26 @@ test("returning student running the same course again adds nothing", async () =>
     await w.runCourse(first);
     const before = await w.stats();
     const again = await w.login("STUDENT@Example.com "); // same student, different spelling, new session
-    await w.runCourse(again);
-    await w.mark(again.session, again.baseline, countable(36).slice(0, 5)); // even forcing the lectures again
+    const rerun = await w.runCourse(again);
+    assert.ok(rerun.result); // the mock gives every login a fresh course, so it reports a finish; the database dedups it
     assert.deepEqual(await w.stats(), before);
+    // Even the same finished run reported twice is credited once.
+    await w.finish(first.session, first.statsToken && (await w.course(first.session, SLUG, first.statsToken)).statsBaseline, []);
+    assert.deepEqual(await w.stats(), before);
+  } finally { w.close(); }
+});
+
+test("finishing the same run repeatedly or concurrently counts it once", async () => {
+  const w = await world();
+  try {
+    const user = await w.login();
+    const run = await w.runCourse(user);
+    await Promise.all(Array.from({ length: 8 }, () => w.finish(user.session, run.baseline, run.proofs)));
+    await w.finish(user.session, run.baseline, run.proofs);
+    const s = await w.stats();
+    assert.equal(s.students, 1);
+    assert.equal(s.seconds, courseSeconds(36));
+    assert.equal(w.db.raw.prepare("SELECT COUNT(*) n FROM lectures").get().n, allIds(36).length - 1);
   } finally { w.close(); }
 });
 
@@ -106,60 +164,70 @@ test("one student with several courses counts as one student, with every course'
     await w.runCourse(user, "2-data-structures");
     const s = await w.stats();
     assert.equal(s.students, 1);
-    assert.equal(s.seconds, 2 * expectedSeconds(countable(36)));
+    assert.equal(s.seconds, 2 * courseSeconds(36));
   } finally { w.close(); }
 });
 
 test("many students at once: each counted once, hours add up", async () => {
-  const w = await world({ flaky: 0.5 });
+  const w = await world({ flaky: 0.5, lag: 0.5 });
   try {
     const users = await Promise.all(["a", "b", "c", "d", "e"].map((n) => w.login(`${n}@example.com`)));
     await Promise.all(users.map((u) => w.runCourse(u)));
     const s = await w.stats();
     assert.equal(s.students, 5);
-    assert.equal(s.seconds, 5 * expectedSeconds(countable(36)));
+    assert.equal(s.seconds, 5 * courseSeconds(36));
     assert.equal(w.db.raw.prepare("SELECT COUNT(*) n FROM students").get().n, 5);
   } finally { w.close(); }
 });
 
-test("duplicates, concurrent requests and retries never double count", async () => {
-  const w = await world();
-  try {
-    const user = await w.login();
-    const ids = [5, 6, 8];
-    await Promise.all(Array.from({ length: 8 }, () => w.mark(user.session, user.baseline, ids))); // concurrent
-    await w.mark(user.session, user.baseline, ids); // retry
-    await w.mark(user.session, user.baseline, [5, 5, 5]); // same lecture repeated in one request
-    const s = await w.stats();
-    assert.equal(s.students, 1);
-    assert.equal(s.seconds, expectedSeconds(ids));
-    assert.equal(w.db.raw.prepare("SELECT COUNT(*) n FROM lectures").get().n, 3);
-  } finally { w.close(); }
-});
-
-test("failed attempts, skipped lectures and previously completed lectures are excluded", async () => {
+test("unfinished courses add nothing: stopped, still incomplete, or only failed attempts", async () => {
   const w = await world({ flaky: 1 }); // VTU answers "not complete yet" the first time for every lecture
   try {
     const user = await w.login();
-    const first = await w.mark(user.session, user.baseline, [5, 6]); // fails: retry
+    const c = await w.course(user.session, SLUG, user.statsToken);
+    const first = await w.mark(user.session, c.statsBaseline, [5, 6]); // fails: retry
     assert.ok(first.body.results.every((r) => r.status === "retry"));
-    assert.deepEqual(await w.stats(), { ...(await w.stats()), students: 0, seconds: 0 }); // a student is not counted without a success
+    assert.equal(first.body.statsProof, undefined);
+    assert.equal((await w.finish(user.session, c.statsBaseline, [])).body.counted, false);
 
-    const skipped = await w.mark(user.session, user.baseline, [SKIPPED]);
-    assert.equal(skipped.body.results[0].status, "skip");
-
-    await w.mark(user.session, user.baseline, PRE_DONE); // complete before we touched them: VTU hesitates once...
-    const already = await w.mark(user.session, user.baseline, PRE_DONE); // ...then confirms
-    assert.ok(already.body.results.every((r) => r.status === "done"));
-
+    // Marking only part of the course, then asking to finish: refused, nothing counted.
+    const part = await w.mark(user.session, c.statsBaseline, [5, 6]); // second try succeeds
+    assert.ok(part.body.statsProof);
+    const early = (await w.finish(user.session, c.statsBaseline, [part.body.statsProof])).body;
+    assert.equal(early.counted, false);
+    assert.equal(early.reason, "incomplete");
     const s = await w.stats();
-    assert.equal(s.students, 0);
-    assert.equal(s.seconds, 0);
+    assert.deepEqual([s.students, s.seconds], [0, 0]);
 
-    await w.mark(user.session, user.baseline, [5, 6]); // second try succeeds, now they count
-    const after = await w.stats();
-    assert.equal(after.students, 1);
-    assert.equal(after.seconds, expectedSeconds([5, 6]));
+    // A run stopped before the end never reports a finish.
+    const stopped = await w.runCourse(await w.login("other@example.com"), SLUG, { stopAfterRound: 0 });
+    assert.equal(stopped.result?.counted ?? false, false);
+  } finally { w.close(); }
+});
+
+test("a student who completed nothing in this run is not counted", async () => {
+  const w = await world();
+  try {
+    const user = await w.login();
+    const c = await w.course(user.session, SLUG, user.statsToken);
+    // Lectures 1-3 were finished before; marking them again is not new work.
+    const r = await w.mark(user.session, c.statsBaseline, PRE_DONE);
+    assert.equal(r.body.statsProof, undefined);
+    assert.equal((await w.finish(user.session, c.statsBaseline, [])).body.reason, "nothing_new");
+    assert.equal((await w.stats()).students, 0);
+  } finally { w.close(); }
+});
+
+test("a lecture with no video time is skipped and never added", async () => {
+  const w = await world();
+  try {
+    const user = await w.login();
+    const c = await w.course(user.session, SLUG, user.statsToken);
+    const r = await w.mark(user.session, c.statsBaseline, [SKIPPED]);
+    assert.equal(r.body.results[0].status, "skip");
+    const run = await w.runCourse(user);
+    assert.equal(run.result.counted, true);
+    assert.equal((await w.stats()).seconds, courseSeconds(36)); // lecture 7 contributes nothing
   } finally { w.close(); }
 });
 
@@ -167,8 +235,12 @@ test("durations come from VTU: a duration sent by the browser changes nothing", 
   const w = await world();
   try {
     const user = await w.login();
-    await w.mark(user.session, user.baseline, [4], SLUG, { duration: 999999 });
-    assert.equal((await w.stats()).seconds, lectureSeconds(4));
+    const c = await w.course(user.session, SLUG, user.statsToken);
+    const r = await w.mark(user.session, c.statsBaseline, [4], SLUG, { duration: 999999 });
+    assert.equal(r.body.results[0].duration, lectureSeconds(4));
+    const run = await w.runCourse(user);
+    assert.equal((await w.stats()).seconds, courseSeconds(36));
+    assert.ok(run.result.counted);
   } finally { w.close(); }
 });
 
@@ -176,29 +248,53 @@ test("fabricated requests cannot inflate the counters", async () => {
   const w = await world();
   try {
     const user = await w.login();
-    const ids = [5, 6];
-    await w.mark(user.session, undefined, ids); // no token
-    await w.mark(user.session, "garbage", ids);
-    await w.mark(user.session, user.baseline.slice(0, -2) + "xx", ids); // tampered signature
-    const [payload] = user.baseline.split(".");
-    const forged = Buffer.from(JSON.stringify({ s: "0".repeat(32), e: 9999999999 })).toString("base64url");
-    await w.mark(user.session, forged + "." + user.baseline.split(".")[1], ids); // changed identity, old signature
-    const other = await issueToken("some-other-secret-1234567", "x@y.z");
-    await w.mark(user.session, other, ids); // signed with the wrong key
-    await w.mark("vtu_session=made-up", user.baseline, ids); // not a real VTU session
-    await w.mark(user.session, user.baseline, [900, 901], SLUG); // lectures that aren't in this course
-    assert.deepEqual([(await w.stats()).students, (await w.stats()).seconds], [0, 0]);
-    assert.ok(payload);
+    // A complete, genuine run whose finish has not been reported yet: the best material an attacker could have.
+    const run = await w.runCourse(user, SLUG, { report: false });
+    assert.equal(run.left, 0);
+    const { baseline: base, proofs } = run;
+    const fin = async (token, p = proofs, session = user.session, slug = SLUG) => (await w.finish(session, token, p, slug)).body;
+    const untouched = async () => { const s = await w.stats(); assert.deepEqual([s.students, s.seconds], [0, 0]); };
 
-    // A genuine, signed baseline still counts the student's own new lectures, once each.
-    await w.mark(user.session, user.baseline, ids);
-    await w.mark(user.session, user.baseline, [10, 11]);
-    await w.mark(user.session, user.baseline, [10, 11]);
-    assert.equal((await w.stats()).seconds, expectedSeconds([5, 6, 10, 11]));
-    // A baseline from another course can't be reused here.
+    assert.equal((await fin(undefined)).counted, false); // no baseline
+    assert.equal((await fin("garbage")).counted, false);
+    assert.equal((await fin(base.slice(0, -2) + "xx")).counted, false); // tampered signature
+    const forged = Buffer.from(JSON.stringify({ s: "0".repeat(32), c: SLUG, p: ["4"], e: 9999999999 })).toString("base64url");
+    assert.equal((await fin(forged + "." + base.split(".")[1])).counted, false); // changed identity, old signature
+    const [payload] = base.split(".");
+    assert.equal((await fin(payload + "." + payload)).counted, false); // made-up signature
+    assert.equal((await fin(await issueToken("some-other-secret-1234567", "x@y.z"))).counted, false); // wrong key and wrong kind
+    assert.equal((await fin(base, proofs, "vtu_session=made-up")).counted, false); // not a real VTU session
     const otherCourse = (await w.course(user.session, "2-other-course", user.statsToken)).statsBaseline;
-    await w.mark(user.session, otherCourse, [20, 21]);
-    assert.equal((await w.stats()).seconds, expectedSeconds([5, 6, 10, 11]));
+    assert.equal((await fin(otherCourse)).counted, false); // baseline of another course
+    assert.equal((await fin(base, proofs, user.session, "2-other-course")).counted, false); // right baseline, wrong course
+    await untouched();
+
+    // Proofs: made-up, tampered or inflated ones are ignored; the server reads real lengths from VTU instead.
+    const me = await studentId(SECRET, "student@example.com");
+    const fake = await issueProof("some-other-secret-1234567", me, SLUG, [["4", 99999], ["5", 99999]]);
+    const tampered = proofs.map((p) => p.slice(0, -2) + "xx");
+    const r = await fin(base, [fake, ...tampered, "x", 5, null]);
+    assert.equal(r.counted, false); // no valid proof of work in this run
+    await untouched();
+
+    // The genuine run still counts, once, at the real total.
+    assert.equal((await fin(base)).counted, true);
+    assert.equal((await fin(base)).counted, true);
+    assert.equal((await w.stats()).seconds, courseSeconds(36));
+  } finally { w.close(); }
+});
+
+test("one student's proofs don't count for another student", async () => {
+  const w = await world();
+  try {
+    const a = await w.login("a@example.com");
+    const b = await w.login("b@example.com");
+    const runA = await w.runCourse(a);
+    assert.equal(runA.result.counted, true);
+    const cb = await w.course(b.session, SLUG, b.statsToken);
+    const res = (await w.finish(b.session, cb.statsBaseline, runA.proofs)).body; // A's proofs used by B
+    assert.equal(res.counted, false);
+    assert.equal((await w.stats()).students, 1);
   } finally { w.close(); }
 });
 
@@ -254,28 +350,25 @@ test("database unavailable: marking and login keep working, stats say unavailabl
   try {
     const user = await w.login();
     assert.equal(typeof user.statsToken, "string"); // tokens don't need the database
-    const r = await w.mark(user.session, user.baseline, [5, 6]);
-    assert.equal(r.status, 200);
-    assert.ok(r.body.results.every((x) => x.status === "done"));
+    const run = await w.runCourse(user);
+    assert.equal(run.left, 0); // every lecture was still marked
+    assert.deepEqual([run.result.counted, run.result.reason], [false, "stats_unavailable"]);
     const s = await w.call("/api/stats", null, "GET");
     assert.equal(s.status, 503);
     assert.deepEqual(s.body, { available: false });
   } finally { w.close(); }
 });
 
-test("database slow or rejecting after the response does not break the request", async () => {
-  let writes = 0;
-  const flaky = {
-    prepare: () => ({ bind: () => ({}), first: async () => ({ students: 0, seconds: 0 }) }),
-    batch: async () => { writes++; throw new Error("D1 timeout"); },
-  };
-  const w = await world({ db: flaky });
+test("a database hiccup is retried once and then the course is counted", async () => {
+  const real = await createD1Shim();
+  let calls = 0;
+  const hiccup = { prepare: (q) => real.prepare(q), batch: async (b) => { if (calls++ === 0) throw new Error("D1 timeout"); return real.batch(b); } };
+  const w = await world({ db: hiccup });
   try {
-    const user = await w.login();
-    const r = await w.mark(user.session, user.baseline, [5]);
-    assert.equal(r.status, 200);
-    assert.equal(r.body.results[0].status, "done");
-    assert.equal(writes, 1);
+    const run = await w.runCourse(await w.login());
+    assert.equal(run.result.counted, true);
+    assert.equal(calls, 2);
+    assert.equal((await w.stats()).seconds, courseSeconds(36));
   } finally { w.close(); }
 });
 
@@ -285,8 +378,8 @@ test("no database or secret configured: the app works exactly as before", async 
     try {
       const user = await w.login();
       assert.equal(user.statsToken, undefined);
-      const r = await w.mark(user.session, user.baseline, [5]);
-      assert.equal(r.body.results[0].status, "done");
+      const run = await w.runCourse(user);
+      assert.equal(run.left, 0);
       const s = await w.call("/api/stats", null, "GET");
       if (cfg.db === null) assert.equal(s.status, 503);
       // with a weak secret the database is bound, but nothing is ever counted
@@ -298,21 +391,30 @@ test("no database or secret configured: the app works exactly as before", async 
 test("unmigrated database fails safely", async () => {
   const w = await world({ db: await createD1Shim({ migrate: false }) });
   try {
-    const user = await w.login();
-    assert.equal((await w.mark(user.session, user.baseline, [5])).status, 200);
+    const run = await w.runCourse(await w.login());
+    assert.equal(run.left, 0);
+    assert.equal(run.result.counted, false);
     assert.equal((await w.call("/api/stats", null, "GET")).status, 503);
   } finally { w.close(); }
 });
 
 test("subrequest budget stays under the free plan's 50 per request", async () => {
-  const w = await world();
+  const w = await world({ lectures: 150 });
   try {
     const user = await w.login();
-    let hits = 0;
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = (...a) => { hits++; return realFetch(...a); };
-    try { await w.mark(user.session, user.baseline, allIds(36).slice(3, 19)); } finally { globalThis.fetch = realFetch; }
-    assert.ok(hits <= 40, `used ${hits} outbound requests`);
+    const c = await w.course(user.session, SLUG, user.statsToken);
+    const count = async (fn) => {
+      let hits = 0;
+      const realFetch = globalThis.fetch;
+      globalThis.fetch = (...a) => { hits++; return realFetch(...a); };
+      try { await fn(); } finally { globalThis.fetch = realFetch; }
+      return hits;
+    };
+    const mark = await count(() => w.mark(user.session, c.statsBaseline, allIds(150).slice(3, 19)));
+    assert.ok(mark <= 34, `mark used ${mark} outbound requests`);
+    const proofs = [];
+    const finish = await count(async () => { const r = await w.finish(user.session, c.statsBaseline, proofs); return r; });
+    assert.ok(finish <= 32, `finish used ${finish} outbound requests`); // 1 course + at most 30 lecture reads (+1 database call)
   } finally { w.close(); }
 });
 
@@ -327,34 +429,24 @@ test("recordImpact rejects bad input and absurd durations", async () => {
   assert.deepEqual([(await readStats(db)).students, (await readStats(db)).hours], [1, 1]);
 });
 
+test("a big course is written in one transaction without exceeding the 100-value limit", async () => {
+  const db = await createD1Shim();
+  const student = await studentId(SECRET, "a@b.c");
+  const rows = Array.from({ length: 200 }, (_, k) => ({ lecture: k + 1, seconds: 60 }));
+  const sizes = [];
+  const spy = { prepare: (q) => { const st = db.prepare(q); const bind = st.bind.bind(st); st.bind = (...v) => { sizes.push(v.length); return bind(...v); }; return st; }, batch: (b) => db.batch(b) };
+  assert.equal(await recordImpact(spy, { student, course: SLUG, rows }), true);
+  assert.ok(Math.max(...sizes) <= 100, `a statement bound ${Math.max(...sizes)} values`);
+  assert.equal((await readStats(db)).seconds, 200 * 60);
+  assert.equal(await recordImpact(db, { student, course: SLUG, rows }), true); // again: nothing added
+  assert.equal((await readStats(db, Date.now() + 99999)).seconds, 200 * 60);
+});
+
 test("a failed write rolls back completely", async () => {
   const db = await createD1Shim();
   const student = await studentId(SECRET, "a@b.c");
-  // The 2nd row breaks a CHECK constraint, so the whole batch must be undone.
   await assert.rejects(recordImpact(db, { student, course: SLUG, rows: [{ lecture: 1, seconds: 100 }, { lecture: 2, seconds: 100 }] }).then(() =>
     db.batch([db.prepare("INSERT INTO lectures (student,course,lecture,seconds,batch,counted_at) VALUES ('x','c','1',0,'b',0)")])
   ));
   assert.equal(db.raw.prepare("SELECT COUNT(*) n FROM lectures WHERE student='x'").get().n, 0);
-});
-
-test("lectures VTU accepts on the first try but only confirms on a retry are still counted", async () => {
-  const w = await world({ lag: 1, lectures: 34 });
-  try {
-    const user = await w.login();
-    const run = await w.runCourse(user);
-    assert.equal(run.done.length, countable(34).length);
-    const s = await w.stats();
-    assert.equal(s.students, 1);
-    assert.equal(s.seconds, expectedSeconds(countable(34)));
-  } finally { w.close(); }
-});
-
-test("a single new lecture is counted", async () => {
-  const w = await world({ lag: 1, lectures: 5 });
-  try {
-    const user = await w.login();
-    const run = await w.runCourse(user);
-    assert.deepEqual(run.done.sort(), [4, 5].filter((id) => id !== SKIPPED));
-    assert.equal((await w.stats()).seconds, expectedSeconds([4, 5]));
-  } finally { w.close(); }
 });
