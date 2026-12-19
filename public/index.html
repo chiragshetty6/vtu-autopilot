@@ -417,7 +417,7 @@ footer a{text-underline-offset:3px}
     el.log.textContent = ""; el.title.textContent = "Signing in"; el.sub.textContent = "Contacting VTU…";
     setProgress(0, 0); ghostSheet();
 
-    let session = "", statsToken;
+    let session = "", statsToken, statsBaseline;
     async function signIn() { const r = await api("/api/login", { email, password }); session = r.session; statsToken = r.statsToken; return r; }
 
     try {
@@ -429,8 +429,9 @@ footer a{text-underline-offset:3px}
 
       status("Loading your course…");
       let course;
-      try { course = await api("/api/course", { session, slug }); }
-      catch (e) { if (e.code === "session_expired") { await signIn(); course = await api("/api/course", { session, slug }); } else throw e; }
+      try { course = await api("/api/course", { session, slug, statsToken }); }
+      catch (e) { if (e.code === "session_expired") { await signIn(); course = await api("/api/course", { session, slug, statsToken }); } else throw e; }
+      statsBaseline = course.statsBaseline;
 
       renderCourse(course);
       el.title.textContent = course.title;
@@ -459,7 +460,7 @@ footer a{text-underline-offset:3px}
             let out = null;
             for (let attempt = 0; attempt < 4 && !stopFlag; attempt++) {
               try {
-                out = await api("/api/mark", { session, slug, statsToken, lectures: ids.map((id) => ({ id })) });
+                out = await api("/api/mark", { session, slug, statsBaseline, lectures: ids.map((id) => ({ id })) });
                 break;
               } catch (e) {
                 if (e.code === "session_expired") { await signIn(); log("Session renewed.", "s"); continue; }

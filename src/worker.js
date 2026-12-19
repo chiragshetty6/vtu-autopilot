@@ -6,7 +6,7 @@
  *
  *   POST /api/login   { email, password }                 -> { name, session, statsToken? }
  *   POST /api/course  { session, slug }                   -> { title, lectures[] }
- *   POST /api/mark    { session, slug, lectures[], statsToken? } -> { results[], reauth }
+ *   POST /api/mark    { session, slug, lectures[], statsBaseline? } -> { results[], reauth }
  *   GET  /api/stats                                       -> { students, seconds, hours }
  *   GET  /api/health                                      -> { ok: true }
  *
@@ -17,7 +17,7 @@
  * By Chirag Shetty.
  */
 import { login, getCourse, markBatch, VtuError, MAX_BATCH, DEFAULT_API } from "./vtu.js";
-import { statsEnabled, issueToken, verifyToken, recordImpact, readStats } from "./stats.js";
+import { statsEnabled, issueToken, verifyToken, issueBaseline, verifyBaseline, recordImpact, readStats } from "./stats.js";
 
 const MAX_BODY = 64 * 1024;
 const SLUG = /^[\w-]{1,100}$/;
@@ -90,7 +90,16 @@ async function handle(request, env, path, ctx) {
   }
 
   if (path === "/api/course") {
-    return json(await getCourse(session, slug, { base }));
+    const course = await getCourse(session, slug, { base });
+    // Optional: a signed note of which lectures are not yet complete, used later to count only new work.
+    const student = statsEnabled(env) ? await verifyToken(env.STATS_HMAC_SECRET, body.statsToken) : null;
+    if (student) {
+      try {
+        const pending = course.lectures.filter((l) => !l.done).map((l) => l.id);
+        course.statsBaseline = await issueBaseline(env.STATS_HMAC_SECRET, student, slug, pending);
+      } catch {}
+    }
+    return json(course);
   }
 
   if (path === "/api/mark") {
@@ -105,16 +114,17 @@ async function handle(request, env, path, ctx) {
     if (clean.some((l) => l.id === null)) return fail("Each lecture needs an id.");
 
     // Impact counting is optional and best effort. It never changes the response.
-    const student = statsEnabled(env) ? await verifyToken(env.STATS_HMAC_SECRET, body.statsToken) : null;
-    const before = student ? await completedBefore(session, slug, base) : null;
+    const base_ = statsEnabled(env) ? await verifyBaseline(env.STATS_HMAC_SECRET, body.statsBaseline, slug) : null;
 
     const out = await markBatch(session, slug, clean, { base });
 
-    if (student && before) {
+    if (base_) {
+      // Count lectures VTU just confirmed, if they were incomplete when this run started.
+      // Lectures finished earlier are not on that list; repeats are removed by the database.
       const rows = out.results
-        .filter((r) => r.status === "done" && before.known.has(String(r.id)) && !before.done.has(String(r.id)))
+        .filter((r) => r.status === "done" && base_.pending.has(String(r.id)))
         .map((r) => ({ lecture: r.id, seconds: r.duration }));
-      if (rows.length) background(ctx, record(env, student, slug, rows));
+      if (rows.length) background(ctx, record(env, base_.student, slug, rows));
     }
     return json(out);
   }
@@ -129,22 +139,6 @@ async function statsToken(env, email) {
     return await issueToken(env.STATS_HMAC_SECRET, email);
   } catch {
     return undefined;
-  }
-}
-
-/**
- * What VTU says is already complete, read before marking so that lectures finished
- * earlier are never counted. Returns null when VTU can't tell us; then nothing is counted.
- */
-async function completedBefore(session, slug, base) {
-  try {
-    const course = await getCourse(session, slug, { base });
-    return {
-      known: new Set(course.lectures.map((l) => String(l.id))),
-      done: new Set(course.lectures.filter((l) => l.done).map((l) => String(l.id))),
-    };
-  } catch {
-    return null;
   }
 }
 

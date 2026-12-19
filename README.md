@@ -71,7 +71,7 @@ Never change `STATS_HMAC_SECRET` after launch: every student would look new and 
 - Failed, skipped and already-completed lectures are never counted, and a lecture is counted only once per student and course, even across reruns, retries and parallel requests.
 - Lecture lengths come from VTU on the server and are stored in seconds. The browser never supplies them.
 - A student is identified only by a keyed hash (HMAC) of their email. Passwords, emails and session cookies are never stored.
-- The server hands out a signed token after a successful VTU login, and only requests carrying a valid token can add to the counters.
+- The server hands out a signed token after a successful VTU login and, when the course is loaded, a signed list of the lectures that were not yet complete. Only lectures on that list can be counted, and only with a valid signature. A lecture that VTU accepts but only confirms on a retry still counts once.
 - If the database is down or missing, marking still works and the page shows a fallback message.
 - Counters start at zero when the database is created. Nothing is back-filled.
 

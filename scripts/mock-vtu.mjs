@@ -11,7 +11,7 @@ import http from "node:http";
 
 export const lectureSeconds = (id) => (10 + (id % 40)) * 60 + 30;
 
-export function startMockVtu({ port = 0, lectures = 36, flaky = 0.35, preDone = [1, 2, 3] } = {}) {
+export function startMockVtu({ port = 0, lectures = 36, flaky = 0.35, lag = 0, preDone = [1, 2, 3] } = {}) {
   const sessions = new Map(); // cookie value -> Map(slug -> { done:Set, tries:Map })
   const weekOf = (i) => `Week ${Math.floor((i - 1) / 9) + 1}`;
   const all = Array.from({ length: lectures }, (_, k) => k + 1);
@@ -66,6 +66,8 @@ export function startMockVtu({ port = 0, lectures = 36, flaky = 0.35, preDone = 
         const n = (state.tries.get(id) || 0) + 1;
         state.tries.set(id, n);
         if (n === 1 && Math.random() < flaky) return send(res, 200, { data: { percent: 40, is_completed: false } });
+        // "lag": VTU records the lecture as complete but answers "not complete" on the first try.
+        if (n === 1 && Math.random() < lag) { state.done.add(id); return send(res, 200, { data: { percent: 40, is_completed: false } }); }
         state.done.add(id);
         return send(res, 200, { data: { percent: 100, is_completed: true } });
       }

@@ -74,6 +74,34 @@ export async function verifyToken(secret, token, nowMs = Date.now()) {
   }
 }
 
+/**
+ * Signed list of the lectures that were NOT complete on VTU when the student's run began.
+ * Only lectures on this list can be counted, so lectures finished earlier are never counted,
+ * while a lecture VTU accepts but only confirms on a retry still is.
+ */
+export async function issueBaseline(secret, student, course, pendingIds, nowMs = Date.now()) {
+  const ids = [...new Set(pendingIds.map(String))].slice(0, 1000);
+  const payload = toB64Url(enc.encode(JSON.stringify({ s: student, c: course, p: ids, e: Math.floor(nowMs / 1000) + TOKEN_TTL_SECONDS })));
+  const sig = await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode("vtu-autopilot/baseline/v1:" + payload));
+  return payload + "." + toB64Url(sig);
+}
+
+/** Returns { student, pending:Set } for a valid baseline for this course, otherwise null. Never throws. */
+export async function verifyBaseline(secret, token, course, nowMs = Date.now()) {
+  try {
+    if (typeof token !== "string" || token.length > 30000) return null;
+    const [payload, sig, extra] = token.split(".");
+    if (!payload || !sig || extra !== undefined) return null;
+    const ok = await crypto.subtle.verify("HMAC", await hmacKey(secret), fromB64Url(sig), enc.encode("vtu-autopilot/baseline/v1:" + payload));
+    if (!ok) return null;
+    const { s, c, p, e } = JSON.parse(new TextDecoder().decode(fromB64Url(payload)));
+    if (!HEX32.test(s) || c !== course || !Array.isArray(p) || !Number.isFinite(e) || e * 1000 <= nowMs) return null;
+    return { student: s, pending: new Set(p.map(String)) };
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- recording ---------- */
 
 /**
